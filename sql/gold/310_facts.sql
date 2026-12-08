@@ -1,0 +1,7 @@
+-- TODO(you): facts. Document the grain of each in docs/data_dictionary.md.
+--   gold.fact_sales    grain: one row per order line (order_id, line_number)
+--   gold.fact_returns  grain: one row per return_id
+-- Pre-compute amounts here (net_sales, cost_of_sales, gross_margin) using the metric
+-- definitions in the brief, so SQL, Power BI and reconciliation agree to the cent.
+-- Think about indexing for the "monthly sales by region and store" query (< 2 s at 0.5M rows):
+-- clustered columnstore? rowstore + covering index? Measure both and write it up.

@@ -1,0 +1,11 @@
+source: crm_customers
+file_pattern: 'customers_\d{8}\.json'
+format: json_object
+required_columns:
+  header: [extract_type, extract_date, record_count, customers]
+  # nested objects: name{first,last}, contact{email,phone}, address{city,state}
+  customers: [customer_id, name, contact, address, loyalty_tier, updated_at]
+business_key:
+  customers: [customer_id]
+options:
+  extract_types: [FULL, DELTA]   # day 0 is FULL, later files are DELTA

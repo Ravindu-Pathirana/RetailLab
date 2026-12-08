@@ -1,0 +1,4 @@
+-- TODO(you): create the SQL Server Agent job that runs scripts\run_pipeline.ps1 at 06:15 daily.
+-- Hints: msdb.dbo.sp_add_job, sp_add_jobstep (@subsystem = 'CmdExec'),
+--        sp_add_schedule (@freq_type = 4, @active_start_time = 061500), sp_attach_schedule,
+--        sp_add_jobserver. Decide whether alerts come from Python, Database Mail, or both (ADR!).

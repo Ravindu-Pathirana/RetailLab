@@ -1,0 +1,9 @@
+source: erp_products
+file_pattern: 'products_\d{8}\.xlsx'
+format: xlsx
+required_columns:          # one entry per sheet
+  Products: [SKU, Product Name, Category Code, Unit Cost, List Price, Is Active]
+  Categories: [Category Code, Category Name, Department]
+business_key:
+  Products: [SKU]
+  Categories: [Category Code]

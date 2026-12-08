@@ -1,0 +1,8 @@
+source: returns
+# day 0: returns_history_YYYYMMDD.json ; daily: returns_YYYYMMDD.json
+file_pattern: 'returns_(history_\d{8}|\d{8})\.json'
+format: json_array
+required_columns:
+  returns: [return_id, order_id, line_number, return_date, quantity, reason]
+business_key:
+  returns: [return_id]

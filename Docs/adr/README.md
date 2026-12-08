@@ -1,0 +1,21 @@
+# Architecture decision records
+
+Short notes on decisions that shape the platform. One decision per file, numbered, never
+renumbered. If you change your mind, write a new ADR that supersedes the old one and update
+the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
+
+| # | Decision | Status |
+| --- | --- | --- |
+| 0001 | [Layered architecture: bronze, silver, gold, audit](0001-layered-architecture.md) | Proposed |
+| 0002 | [Data root is a setting](0002-data-root-as-setting.md) | Proposed |
+| 0003 | [Idempotent file loading and audit trail](0003-idempotent-file-loading-and-audit.md) | Proposed |
+| 0004 | [SCD Type 2 for product and customer, Type 1 for store](0004-scd-type-2-for-product-and-customer.md) | Proposed |
+
+Decisions the brief will push you to make next (candidates for 0005+):
+
+- How to prevent overlapping runs (`sp_getapplock`, lock file, or audit row)
+- Late-arriving customers: inferred member vs. re-pointing facts later
+- Where alerts come from (Python SMTP vs. Database Mail)
+- Indexing for the 0.5M-row monthly query (columnstore vs. rowstore)
+- Power BI storage mode (Import vs. DirectQuery)
+- Date parsing rules for the three accepted formats

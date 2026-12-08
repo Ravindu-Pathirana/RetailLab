@@ -1,0 +1,12 @@
+source: pos_sales
+# day 0: sales_history_YYYYMMDD_YYYYMMDD.csv ; daily: sales_YYYYMMDD.csv
+file_pattern: 'sales_(history_\d{8}_\d{8}|\d{8})\.csv'
+format: csv
+required_columns:
+  sales: [order_id, line_number, order_date, store_code, customer_id, product_sku,
+          quantity, unit_price, discount_pct, payment_method]
+business_key:
+  sales: [order_id, line_number]
+options:
+  encoding: utf-8
+  delimiter: ","

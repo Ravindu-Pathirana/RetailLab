@@ -1,0 +1,7 @@
+# Runtime dependencies. Pin exact versions once you have a working setup
+# (pip freeze > requirements.lock) so CI and the laptop match.
+pandas>=2.2
+openpyxl>=3.1
+pyodbc>=5.1
+python-dotenv>=1.0
+PyYAML>=6.0

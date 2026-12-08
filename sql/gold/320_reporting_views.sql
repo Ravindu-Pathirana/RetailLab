@@ -1,0 +1,2 @@
+-- TODO(you): views Power BI imports from, e.g. gold.vw_sales, gold.vw_pipeline_health.
+-- Keep Power BI pointed at views, not tables, so you can change tables without breaking the report.

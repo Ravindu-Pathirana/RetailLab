@@ -1,0 +1,11 @@
+# Contract for the store master feed. Keep rules here, not in Python.
+source: store_master
+file_pattern: 'stores_\d{8}\.csv'
+format: csv
+required_columns:
+  stores: [store_code, store_name, city, state, region, open_date]
+business_key:
+  stores: [store_code]
+options:
+  encoding: utf-8
+  delimiter: ","
