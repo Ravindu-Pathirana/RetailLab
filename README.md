@@ -31,7 +31,7 @@ BrightMart\
 
 ## Setup on Windows
 
-Prerequisites: Python 3.11 or 3.12, Git, SQL Server 2022 Developer Edition (with SQL Server
+Prerequisites: Python 3.11 or 3.12, Git, SQL Server 2025 Developer Edition (with SQL Server
 Agent), [ODBC Driver 18 for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server),
 `sqlcmd`, and Power BI Desktop.
 
