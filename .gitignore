@@ -27,6 +27,11 @@ perf_output/
 powerbi/**/.pbi/localSettings.json
 powerbi/**/.pbi/cache.abf
 
+# --- AI assistant files: local only ---
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+
 # --- Editors / OS ---
 .vscode/
 .idea/

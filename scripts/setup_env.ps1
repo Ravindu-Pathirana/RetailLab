@@ -23,7 +23,7 @@ param(
     [switch]$CheckOnly,
     [string]$SqlServer = 'localhost',
     [string]$Database  = 'RetailDW',
-    [string]$DataRoot  = 'C:\BrightMart\data'
+    [string]$DataRoot  = 'C:\RetailLab\data'
 )
 
 # 'Continue': in Windows PowerShell 5.1, 'Stop' turns any stderr line from a native exe
