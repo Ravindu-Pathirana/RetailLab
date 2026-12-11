@@ -117,3 +117,24 @@ pytest              # unit tests (also run in GitHub Actions)
 pytest -m e2e       # end-to-end against TEST_SQL_DATABASE
 ruff check . ; ruff format --check .
 ```
+
+## Pull requests
+
+`main` is protected: every change goes through a pull request, the CI check `test` must pass, and the
+branch must be up to date with `main`. Merging is done by hand.
+
+After each merge into `main`, the workflow `.github/workflows/auto-update-pr-branches.yml` updates every
+open PR branch that is behind (the same as clicking **Update branch**), and CI then runs on it. A PR with a
+merge conflict is skipped with a warning in the workflow run; resolve that one by hand.
+
+The workflow needs the repository secret `UPDATE_BRANCH_TOKEN`, a fine-grained personal access token so
+that the merge commits belong to you and CI starts (GitHub does not run CI for pushes made with the
+built-in `GITHUB_TOKEN`). To create or renew it:
+
+1. GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.
+2. Repository access: *Only select repositories* → this repository. Permissions: **Contents** and
+   **Pull requests**: Read and write. Pick an expiry date and note it.
+3. Repository → Settings → Secrets and variables → Actions → New repository secret,
+   name `UPDATE_BRANCH_TOKEN`, paste the token. (Or: `gh secret set UPDATE_BRANCH_TOKEN` and paste when asked.)
+
+Without the secret the workflow does nothing and says so; when the token expires, renew it the same way.
