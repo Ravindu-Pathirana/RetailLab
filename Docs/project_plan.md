@@ -3,6 +3,8 @@
 10 working days, about 80 hours. Each **milestone** = one GitHub Milestone. Each **task** = one GitHub Issue = one branch = one pull request.
 The `Req` column points to the brief's *Requirements and expected outcomes* section (e.g. `2.3` = area 2 Reliability, 3rd row).
 Priority labels follow the brief: `must`, `should`, `stretch`.
+Issues #1–#60 were created from this plan; #63–#70 were added later and are marked *(added)* below (#61 and #62 are pull requests).
+Progress and approvals (IT / Mentor) are tracked in `Docs/BrightMart_Project_Tracker.xlsx`.
 
 | # | Milestone | Days | Weight in brief |
 |---|-----------|------|-----------------|
@@ -23,10 +25,12 @@ Testing is not a separate milestone: **every task ships with its tests** (Engine
 
 | Task | Req | Label |
 |------|-----|-------|
-| Environment check: SQL Server 2025 Developer Edition + Agent, Power BI, ODBC 18; grant Agent account `NT Service\SQLSERVERAGENT` Modify on `C:\RetailLab` (needs IT) | Before day 1 | `setup`, `must` |
+| Environment check: SQL Server 2025 Developer Edition + Agent, Power BI, ODBC 18, Python 3.11 or 3.12; grant Agent account `NT Service\SQLSERVERAGENT` Modify on `C:\RetailLab\data` (needs IT) | Before day 1 | `setup`, `must` |
 | Repo setup: branch protection on `main`, labels, milestones, PR template | 8.1 | `setup`, `must` |
 | Data profile of all 5 sources (`Docs/data_profile.md`) | 3.1 | `docs`, `must` |
 | Read `README_DATA.md`; confirm the 5 contracts in `config/contracts/` match the real columns | 1.2 | `ingestion`, `must` |
+| *(added #63)* Settings and secrets: `.env` from `.env.example` (DATA_ROOT, SQL, e-mail); `.env` git-ignored; nothing hard-coded | 8.1, 8.2 | `setup`, `must` |
+| *(added #64)* Set up the data folder: dataset in `C:\RetailLab\data\Landing`, empty Archive and Rejected, plus an untouched copy for resets | 1.4, 1.5 | `setup`, `must` |
 
 ## M1 – Ingestion → Bronze + Audit (Days 2–3)
 
@@ -41,8 +45,10 @@ Testing is not a separate milestone: **every task ships with its tests** (Engine
 | Bulk insert to bronze, rows + file status in **one transaction** | 2.3 | `ingestion`, `must` |
 | Content hash: skip already-loaded and re-sent files (new name, same content) | 2.1, 2.2 | `reliability`, `must`/`should` |
 | Run lock: second run exits without changes | 2.4 | `reliability`, `must` |
-| CLI: `brightmart run` (all) and `brightmart run --date YYYY-MM-DD` (one day) | 1.1, 1.5 | `ingestion`, `must` |
+| CLI: `python -m brightmart run --as-of YYYY-MM-DD` (one day) plus a run-all command (Day 0 then each daily drop in date order) | 1.1, 1.5 | `ingestion`, `must` |
 | Test: row counts in bronze = row counts in files | 1.1 | `test`, `must` |
+| *(added #65)* Write audit rows from every step: run, file, step, row counts, errors | 5.2 | `ingestion`, `must` |
+| *(added #66)* Unit tests (ruff + pytest) pass in CI on every push and PR | 8.3 | `ci`, `must` |
 
 ## M2 – Silver + Data quality (Days 4–5)
 
@@ -73,6 +79,8 @@ Testing is not a separate milestone: **every task ships with its tests** (Engine
 | Incremental load with watermarks; corrected lines update in place | 4.4, 4.6 | `sql`, `must` |
 | Reconciliation query: gold net sales = silver net sales to the cent | 4.7 | `test`, `must` |
 | End-to-end test: load Day 0 + one daily drop into a test DB | 8.3 | `test`, `must` |
+| *(added #67)* Wire the pipeline: one run does bronze, then silver, then gold through `scripts/run_pipeline.ps1` | 1.1, 5.1 | `ops`, `must` |
+| *(added #68)* Reporting views in `sql/gold/320_reporting_views.sql` for Power BI | 7.1, 7.4 | `sql`, `must` |
 
 ## M4 – Orchestration, monitoring & recovery (Day 7)
 
@@ -84,6 +92,7 @@ Testing is not a separate milestone: **every task ships with its tests** (Engine
 | Reprocess a single file; rebuild a single month, totals unchanged | 2.5 | `reliability`, `must`/`should` |
 | Recovery: kill process / stop SQL Server mid-run, rerun is clean | 2.3 | `reliability`, `stretch` |
 | Replay the 7 daily drops day by day and verify | 1.5 | `test`, `must` |
+| *(added #69)* Expected-file calendar in config: which sources arrive each day (stores and products are not daily) | 5.3, 7.4 | `ops`, `must` |
 
 ## M5 – Performance at 0.5M rows (Day 8)
 
@@ -118,3 +127,4 @@ Testing is not a separate milestone: **every task ships with its tests** (Engine
 | Rebuild DB from scripts on an empty server (`scripts/build_database.ps1`) | 8.4 | `sql`, `must` |
 | Demo script: run, break and recover, answer business questions | Deliverables | `docs`, `must` |
 | Stretch: e2e test in CI (SQL Server service container) | 8.3 | `ci`, `stretch` |
+| *(added #70)* Upload documents and .pbix to SharePoint 04-Intern-Deliverables | Deliverables | `docs`, `must` |
