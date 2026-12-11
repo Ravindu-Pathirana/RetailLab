@@ -115,6 +115,14 @@ The header `record_count` matches the actual number of records in every file ✅
 | Returns order_id + line_number → pos_sales | `SO99999999` not found (7 rows) |
 | Returns quantity ≤ sold quantity | 14 returns exceed the quantity sold |
 
+## Contracts vs. the real files (issue #4)
+
+Checked on 2026-12-11 against `README_DATA.md` and `config/contracts/*.yaml`: all **28 files** match their
+contract — file name pattern, required columns (CRM nested fields `name{first,last}`, `contact{email,phone}`,
+`address{city,state}`), and the row counts listed in `README_DATA.md`. No extra columns, no missing ones,
+`record_count` in every CRM file equals the number of customers. The automated version is
+`tests/unit/test_contracts_match_data.py` (runs locally against `DATA_ROOT`, skipped in CI where there is no data).
+
 ## Common cleaning rules this suggests
 
 1. **Trim spaces** and **make upper case** on codes: store_code, state, SKU, category code.
