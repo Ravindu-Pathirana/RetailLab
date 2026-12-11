@@ -1,37 +1,39 @@
--- Audit trail: what ran, which files, how many rows, what failed (brief 5.2).
+-- Audit trail: what ran, which files, how many rows, what failed (brief 3.2-3.4, 4.4, 5.2).
 -- See Docs/adr/0003-idempotent-file-loading-and-audit.md.
 --
--- Names used here vs. the brief's reference diagram:
---   audit.run          = etl_run      one row per pipeline run (one --as-of date)
---   audit.step         = step_log     one row per step of a run (bronze, silver, gold, dq, alerts)
---   audit.file_load    = file_log     one row per file seen in Landing, with its outcome
---   audit.rejected_row = dq_error     one row per rule broken by a row (silver), REJECT or WARN
--- Quality, reconciliation and watermarks are in 020_quality_and_watermarks.sql.
+--   audit.etl_run         one row per pipeline run (one --as-of date)
+--   audit.file_log        one row per file seen in Landing: path, content hash, status, reason
+--   audit.step_log        one row per step of a run (bronze, silver, gold, dq, alerts)
+--   audit.dq_error        one row per rule broken by a row (silver), REJECT or WARN
+--   audit.dq_score        data-quality score per source per run
+--   audit.watermark       the last point loaded, per incremental process
+--   audit.reconciliation  received = rejected + duplicates + new + updates, per source per run
 -- Every script must be re-runnable: guarded CREATEs only.
 
-IF OBJECT_ID(N'audit.run') IS NULL
-CREATE TABLE audit.run (
-    run_id          int IDENTITY(1,1) CONSTRAINT PK_audit_run PRIMARY KEY,
+IF OBJECT_ID(N'audit.etl_run') IS NULL
+CREATE TABLE audit.etl_run (
+    run_id          int IDENTITY(1,1) CONSTRAINT PK_audit_etl_run PRIMARY KEY,
     as_of_date      date           NOT NULL,         -- business (landing) date processed
     trigger_type    varchar(20)    NOT NULL
-        CONSTRAINT CK_audit_run_trigger CHECK (trigger_type IN ('MANUAL', 'AGENT', 'TEST')),
+        CONSTRAINT CK_audit_etl_run_trigger CHECK (trigger_type IN ('MANUAL', 'AGENT', 'TEST')),
     status          varchar(20)    NOT NULL
-        CONSTRAINT CK_audit_run_status CHECK (status IN ('RUNNING', 'SUCCEEDED', 'FAILED')),
-    started_at      datetime2(3)   NOT NULL CONSTRAINT DF_audit_run_started DEFAULT SYSDATETIME(),
+        CONSTRAINT CK_audit_etl_run_status CHECK (status IN ('RUNNING', 'SUCCEEDED', 'FAILED')),
+    started_at      datetime2(3)   NOT NULL CONSTRAINT DF_audit_etl_run_started DEFAULT SYSDATETIME(),
     finished_at     datetime2(3)   NULL,
-    host_name       nvarchar(128)  NOT NULL CONSTRAINT DF_audit_run_host DEFAULT HOST_NAME(),
+    host_name       nvarchar(128)  NOT NULL CONSTRAINT DF_audit_etl_run_host DEFAULT HOST_NAME(),
     message         nvarchar(4000) NULL               -- failure summary, if any
 );
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_run_as_of')
-CREATE INDEX IX_audit_run_as_of ON audit.run (as_of_date, status);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_etl_run_as_of')
+CREATE INDEX IX_audit_etl_run_as_of ON audit.etl_run (as_of_date, status);
 GO
 
-IF OBJECT_ID(N'audit.file_load') IS NULL
-CREATE TABLE audit.file_load (
-    file_load_id    int IDENTITY(1,1) CONSTRAINT PK_audit_file_load PRIMARY KEY,
-    run_id          int            NOT NULL CONSTRAINT FK_audit_file_load_run REFERENCES audit.run (run_id),
+IF OBJECT_ID(N'audit.file_log') IS NULL
+CREATE TABLE audit.file_log (
+    file_id         int IDENTITY(1,1) CONSTRAINT PK_audit_file_log PRIMARY KEY,
+    run_id          int            NOT NULL
+        CONSTRAINT FK_audit_file_log_run REFERENCES audit.etl_run (run_id),
     source_name     varchar(50)    NOT NULL,         -- contract / Landing folder name
     file_name       nvarchar(260)  NOT NULL,
     relative_path   nvarchar(400)  NOT NULL,         -- source\yyyy\mm\dd\file
@@ -39,70 +41,133 @@ CREATE TABLE audit.file_load (
     file_hash       char(64)       NOT NULL,         -- SHA-256 of the file bytes, lower-case hex
     file_size_bytes bigint         NOT NULL,
     status          varchar(20)    NOT NULL
-        CONSTRAINT CK_audit_file_load_status
+        CONSTRAINT CK_audit_file_log_status
         CHECK (status IN ('STARTED', 'LOADED', 'REJECTED', 'SKIPPED_DUPLICATE', 'FAILED')),
     rows_read       int            NULL,             -- data rows in the file (all tables/sheets)
     reject_reason   nvarchar(1000) NULL,             -- REJECTED / FAILED only
     schema_drift    nvarchar(1000) NULL,             -- extra columns seen, if any
-    started_at      datetime2(3)   NOT NULL CONSTRAINT DF_audit_file_load_started DEFAULT SYSDATETIME(),
+    started_at      datetime2(3)   NOT NULL CONSTRAINT DF_audit_file_log_started DEFAULT SYSDATETIME(),
     finished_at     datetime2(3)   NULL,
-    CONSTRAINT CK_audit_file_load_reason
+    CONSTRAINT CK_audit_file_log_reason
         CHECK (status NOT IN ('REJECTED', 'FAILED') OR reject_reason IS NOT NULL)
 );
 GO
 
 -- A hash may be LOADED only once: this is what makes re-sent files detectable (ADR 0003).
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_audit_file_load_hash_loaded')
-CREATE UNIQUE INDEX UX_audit_file_load_hash_loaded
-    ON audit.file_load (file_hash) WHERE status = 'LOADED';
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_audit_file_log_hash_loaded')
+CREATE UNIQUE INDEX UX_audit_file_log_hash_loaded
+    ON audit.file_log (file_hash) WHERE status = 'LOADED';
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_file_load_run')
-CREATE INDEX IX_audit_file_load_run ON audit.file_load (run_id);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_file_log_run')
+CREATE INDEX IX_audit_file_log_run ON audit.file_log (run_id);
 GO
 
 -- Freshness and late / missing files: latest landing date per source.
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_file_load_source_date')
-CREATE INDEX IX_audit_file_load_source_date
-    ON audit.file_load (source_name, landing_date) INCLUDE (status);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_file_log_source_date')
+CREATE INDEX IX_audit_file_log_source_date
+    ON audit.file_log (source_name, landing_date) INCLUDE (status);
 GO
 
-IF OBJECT_ID(N'audit.step') IS NULL
-CREATE TABLE audit.step (
-    step_id         int IDENTITY(1,1) CONSTRAINT PK_audit_step PRIMARY KEY,
-    run_id          int            NOT NULL CONSTRAINT FK_audit_step_run REFERENCES audit.run (run_id),
+IF OBJECT_ID(N'audit.step_log') IS NULL
+CREATE TABLE audit.step_log (
+    step_id         int IDENTITY(1,1) CONSTRAINT PK_audit_step_log PRIMARY KEY,
+    run_id          int            NOT NULL
+        CONSTRAINT FK_audit_step_log_run REFERENCES audit.etl_run (run_id),
     step_name       varchar(100)   NOT NULL,         -- e.g. bronze, silver.usp_load_pos_sales
     source_name     varchar(50)    NULL,             -- NULL for run-wide steps (gold, alerts)
-    file_load_id    int            NULL
-        CONSTRAINT FK_audit_step_file_load REFERENCES audit.file_load (file_load_id),
+    file_id         int            NULL
+        CONSTRAINT FK_audit_step_log_file_log REFERENCES audit.file_log (file_id),
     status          varchar(20)    NOT NULL
-        CONSTRAINT CK_audit_step_status CHECK (status IN ('RUNNING', 'SUCCEEDED', 'FAILED', 'SKIPPED')),
+        CONSTRAINT CK_audit_step_log_status CHECK (status IN ('RUNNING', 'SUCCEEDED', 'FAILED', 'SKIPPED')),
     rows_affected   int            NULL,
-    started_at      datetime2(3)   NOT NULL CONSTRAINT DF_audit_step_started DEFAULT SYSDATETIME(),
+    started_at      datetime2(3)   NOT NULL CONSTRAINT DF_audit_step_log_started DEFAULT SYSDATETIME(),
     finished_at     datetime2(3)   NULL,
     error_message   nvarchar(4000) NULL
 );
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_step_run')
-CREATE INDEX IX_audit_step_run ON audit.step (run_id);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_step_log_run')
+CREATE INDEX IX_audit_step_log_run ON audit.step_log (run_id);
 GO
 
-IF OBJECT_ID(N'audit.rejected_row') IS NULL
-CREATE TABLE audit.rejected_row (
-    rejected_row_id bigint IDENTITY(1,1) CONSTRAINT PK_audit_rejected_row PRIMARY KEY,
-    file_load_id    int            NOT NULL
-        CONSTRAINT FK_audit_rejected_row_file REFERENCES audit.file_load (file_load_id),
+IF OBJECT_ID(N'audit.dq_error') IS NULL
+CREATE TABLE audit.dq_error (
+    dq_error_id     bigint IDENTITY(1,1) CONSTRAINT PK_audit_dq_error PRIMARY KEY,
+    file_id         int            NOT NULL
+        CONSTRAINT FK_audit_dq_error_file REFERENCES audit.file_log (file_id),
     source_row_num  int            NOT NULL,         -- row in the source file (bronze.source_row_num)
     rule_code       varchar(50)    NOT NULL,         -- e.g. SALES_QTY_MISSING, ORPHAN_PRODUCT
     column_name     varchar(128)   NULL,
     bad_value       nvarchar(400)  NULL,
     severity        varchar(10)    NOT NULL
-        CONSTRAINT CK_audit_rejected_row_severity CHECK (severity IN ('REJECT', 'WARN')),
-    logged_at       datetime2(3)   NOT NULL CONSTRAINT DF_audit_rejected_row_logged DEFAULT SYSDATETIME()
+        CONSTRAINT CK_audit_dq_error_severity CHECK (severity IN ('REJECT', 'WARN')),
+    logged_at       datetime2(3)   NOT NULL CONSTRAINT DF_audit_dq_error_logged DEFAULT SYSDATETIME()
 );
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_rejected_row_file')
-CREATE INDEX IX_audit_rejected_row_file ON audit.rejected_row (file_load_id, rule_code);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_dq_error_file')
+CREATE INDEX IX_audit_dq_error_file ON audit.dq_error (file_id, rule_code);
+GO
+-- Reconciliation (3.3), one row per source per run:
+-- rows received = rejected + duplicates removed + new + updates.
+-- Rows loaded with a warning count as loaded (new or updated), not as rejected.
+IF OBJECT_ID(N'audit.reconciliation') IS NULL
+CREATE TABLE audit.reconciliation (
+    run_id             int          NOT NULL
+        CONSTRAINT FK_audit_reconciliation_run REFERENCES audit.etl_run (run_id),
+    source_name        varchar(50)  NOT NULL,
+    rows_received      int          NOT NULL,        -- rows in bronze for this run's files
+    rows_rejected      int          NOT NULL,        -- rows with at least one REJECT rule
+    duplicates_removed int          NOT NULL,        -- same business key twice in the batch
+    rows_inserted      int          NOT NULL,        -- new business keys
+    rows_updated       int          NOT NULL,        -- business key already loaded (corrections)
+    rows_unexplained   AS (rows_received - rows_rejected - duplicates_removed - rows_inserted - rows_updated)
+        PERSISTED,
+    is_balanced        AS (CONVERT(bit, CASE WHEN rows_received = rows_rejected + duplicates_removed
+                                                                + rows_inserted + rows_updated
+                                             THEN 1 ELSE 0 END)) PERSISTED,
+    computed_at        datetime2(3) NOT NULL
+        CONSTRAINT DF_audit_reconciliation_computed DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_audit_reconciliation PRIMARY KEY (run_id, source_name),
+    CONSTRAINT CK_audit_reconciliation_counts CHECK (
+        rows_received >= 0 AND rows_rejected >= 0 AND duplicates_removed >= 0
+        AND rows_inserted >= 0 AND rows_updated >= 0)
+);
+GO
+
+-- DQ score (3.4), one row per source per run, shown in the report;
+-- a score below DQ_SCORE_ALERT_THRESHOLD sends an alert. How the score is computed from the counts
+-- is decided in the DQ-score task; the counts are stored so the score can always be explained.
+IF OBJECT_ID(N'audit.dq_score') IS NULL
+CREATE TABLE audit.dq_score (
+    run_id          int          NOT NULL CONSTRAINT FK_audit_dq_score_run REFERENCES audit.etl_run (run_id),
+    source_name     varchar(50)  NOT NULL,
+    rows_checked    int          NOT NULL,
+    rows_rejected   int          NOT NULL,
+    rows_warned     int          NOT NULL,           -- loaded, but broke a WARN rule
+    score           decimal(5,4) NOT NULL,           -- 0.0000 to 1.0000
+    threshold       decimal(5,4) NOT NULL,           -- the alert threshold in force for this run
+    is_below_threshold AS (CONVERT(bit, CASE WHEN score < threshold THEN 1 ELSE 0 END)) PERSISTED,
+    computed_at     datetime2(3) NOT NULL CONSTRAINT DF_audit_dq_score_computed DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_audit_dq_score PRIMARY KEY (run_id, source_name),
+    CONSTRAINT CK_audit_dq_score_range CHECK (score BETWEEN 0 AND 1 AND threshold BETWEEN 0 AND 1),
+    CONSTRAINT CK_audit_dq_score_counts CHECK (
+        rows_checked >= 0 AND rows_rejected BETWEEN 0 AND rows_checked
+        AND rows_warned BETWEEN 0 AND rows_checked)
+);
+GO
+
+-- High-water mark per incremental process (e.g. 'gold.fact_sales'): the highest file_id
+-- already processed. file_id only grows and every silver row keeps the file_id that
+-- last wrote it, so "silver rows with file_id > mark" also picks up corrections.
+-- Move the mark in the same transaction as the load it describes.
+IF OBJECT_ID(N'audit.watermark') IS NULL
+CREATE TABLE audit.watermark (
+    process_name      varchar(100) NOT NULL CONSTRAINT PK_audit_watermark PRIMARY KEY,
+    last_file_id      int          NOT NULL CONSTRAINT DF_audit_watermark_last DEFAULT 0,
+    last_landing_date date         NULL,             -- landing date of that file, for freshness
+    last_run_id       int          NULL CONSTRAINT FK_audit_watermark_run REFERENCES audit.etl_run (run_id),
+    updated_at        datetime2(3) NOT NULL CONSTRAINT DF_audit_watermark_updated DEFAULT SYSDATETIME()
+);
 GO

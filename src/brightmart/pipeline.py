@@ -1,6 +1,6 @@
 """Orchestrates one run for one business date.
 
-Steps (each logged in audit.step; a failed step should not stop independent steps):
+Steps (each logged in audit.step_log; a failed step should not stop independent steps):
   1. discover files in Landing for --as-of
   2. per file: check name -> read -> check columns -> load bronze -> move
   3. silver:   EXEC silver.usp_load_<source> for the files just loaded

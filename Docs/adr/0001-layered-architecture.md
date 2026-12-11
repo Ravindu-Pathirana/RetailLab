@@ -22,13 +22,14 @@ trusted star schema. We also need to show what ran and what failed.
 
 Option 2, one SQL schema per layer:
 
-- `bronze`: one table per source, every column `NVARCHAR`, plus `file_load_id` and the source row
+- `bronze`: one table per source, every column `NVARCHAR`, plus `file_id` and the source row
   number. An exact copy of the file, nothing typed or filtered.
 - `silver`: typed, standardized, de-duplicated, one row per business key. Rule violations go to
-  `audit.rejected_row` with the rule, column, bad value and file.
+  `audit.dq_error` with the rule, column, bad value and file.
 - `gold`: dimensions and facts with surrogate keys, history and pre-computed amounts.
   Power BI reads views over gold.
-- `audit`: runs, steps, file loads, rejected rows, data-quality scores.
+- `audit`: runs, files, steps, rejected rows, data-quality scores, watermarks, reconciliation
+  (`etl_run`, `file_log`, `step_log`, `dq_error`, `dq_score`, `watermark`, `reconciliation`).
 
 Python does file handling (find, validate the contract, read, bulk insert to bronze, move).
 SQL stored procedures do silver and gold, so the transformation logic sits next to the data.

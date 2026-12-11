@@ -9,7 +9,7 @@ Run in file-name order to rebuild `RetailDW` on an empty server:
 | Folder | What lives here |
 | --- | --- |
 | `00_setup` | Database and schemas |
-| `audit` | Runs, steps, file loads, rejected rows (`010`); reconciliation, DQ scores, load watermarks (`020`) |
+| `audit` | `etl_run`, `file_log`, `step_log`, `dq_error`, `dq_score`, `watermark`, `reconciliation` |
 | `bronze` | One table per source, every column NVARCHAR, exactly as delivered |
 | `silver` | Typed, standardized, de-duplicated tables + load procedures |
 | `gold` | Star schema: dimensions (SCD2 for product/customer), facts, views for Power BI |

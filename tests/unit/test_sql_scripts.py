@@ -87,10 +87,10 @@ def test_audit_schema_has_every_table_the_brief_needs():
     for path in (SQL_DIR / "audit").glob("*.sql"):
         created |= {_bare(m.group(1)) for line in _code_lines(path) for m in CREATE_TABLE.finditer(line)}
     expected = {
-        "audit.run",
-        "audit.step",
-        "audit.file_load",
-        "audit.rejected_row",
+        "audit.etl_run",
+        "audit.step_log",
+        "audit.file_log",
+        "audit.dq_error",
         "audit.reconciliation",
         "audit.dq_score",
         "audit.watermark",
