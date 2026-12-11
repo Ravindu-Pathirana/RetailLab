@@ -9,7 +9,7 @@ Run in file-name order to rebuild `RetailDW` on an empty server:
 | Folder | What lives here |
 | --- | --- |
 | `00_setup` | Database and schemas |
-| `audit` | Runs, steps, file loads, rejected rows, DQ scores |
+| `audit` | Runs, steps, file loads, rejected rows (`010`); reconciliation, DQ scores, load watermarks (`020`) |
 | `bronze` | One table per source, every column NVARCHAR, exactly as delivered |
 | `silver` | Typed, standardized, de-duplicated tables + load procedures |
 | `gold` | Star schema: dimensions (SCD2 for product/customer), facts, views for Power BI |
@@ -17,5 +17,6 @@ Run in file-name order to rebuild `RetailDW` on an empty server:
 Rules of thumb:
 
 - Every script must be **re-runnable** (`IF OBJECT_ID(...) IS NULL`, `CREATE OR ALTER`).
+  `tests/unit/test_sql_scripts.py` checks this in CI, plus that every folder here is in the build.
 - Number files so the build order is obvious (`100_`, `110_`, ...).
 - Files marked `TODO` are placeholders for you to design.
