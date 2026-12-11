@@ -1,0 +1,58 @@
+name: Auto-update PR branches
+
+# After every merge into main, bring each open PR's branch up to date with main
+# (the same as clicking "Update branch"). Merging stays manual.
+#
+# Uses the repo secret UPDATE_BRANCH_TOKEN (a fine-grained personal access token for this repo with
+# Contents + Pull requests: read and write), so the merge commits belong to the token's owner and
+# CI runs on the updated branch. GitHub does not start CI for pushes made with the built-in
+# GITHUB_TOKEN, so that token would leave the required "test" check missing.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-update-pr-branches
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update open PR branches that are behind main
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_BRANCH_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::Secret UPDATE_BRANCH_TOKEN is not set; nothing updated. See README, 'Pull requests'."
+            exit 0
+          fi
+
+          prs=$(gh pr list --repo "$REPO" --base main --state open \
+                  --json number,isDraft --jq '.[] | select(.isDraft | not) | .number')
+          if [ -z "$prs" ]; then
+            echo "No open PRs against main."
+            exit 0
+          fi
+
+          for n in $prs; do
+            head=$(gh pr view "$n" --repo "$REPO" --json headRefName --jq .headRefName)
+            sha=$(gh pr view "$n" --repo "$REPO" --json headRefOid --jq .headRefOid)
+            # Commits on main that the PR branch does not have yet (by SHA: branch names may contain '/')
+            behind=$(gh api "repos/$REPO/compare/$sha...main" --jq .ahead_by)
+            if [ "$behind" = "0" ]; then
+              echo "PR #$n ($head): already up to date"
+              continue
+            fi
+            if out=$(gh api -X PUT "repos/$REPO/pulls/$n/update-branch" 2>&1); then
+              echo "PR #$n ($head): updated, was $behind commit(s) behind; CI will run on it"
+            else
+              echo "::warning::PR #$n ($head) could not be updated automatically (often a merge conflict): $out"
+            fi
+          done
