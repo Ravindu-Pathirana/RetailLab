@@ -4,7 +4,7 @@
 
 IF OBJECT_ID(N'bronze.store_master') IS NULL
 CREATE TABLE bronze.store_master (
-    file_load_id   int NOT NULL,
+    file_id        int NOT NULL,
     source_row_num int NOT NULL,
     store_code     nvarchar(200) NULL,
     store_name     nvarchar(400) NULL,
@@ -13,13 +13,13 @@ CREATE TABLE bronze.store_master (
     region         nvarchar(200) NULL,
     open_date      nvarchar(200) NULL,
     loaded_at      datetime2(3) NOT NULL CONSTRAINT DF_bronze_store_loaded DEFAULT SYSDATETIME(),
-    CONSTRAINT PK_bronze_store_master PRIMARY KEY (file_load_id, source_row_num)
+    CONSTRAINT PK_bronze_store_master PRIMARY KEY (file_id, source_row_num)
 );
 GO
 
 IF OBJECT_ID(N'bronze.erp_product') IS NULL
 CREATE TABLE bronze.erp_product (
-    file_load_id   int NOT NULL,
+    file_id        int NOT NULL,
     source_row_num int NOT NULL,
     sku            nvarchar(200) NULL,
     product_name   nvarchar(400) NULL,
@@ -28,25 +28,25 @@ CREATE TABLE bronze.erp_product (
     list_price     nvarchar(200) NULL,
     is_active      nvarchar(200) NULL,
     loaded_at      datetime2(3) NOT NULL CONSTRAINT DF_bronze_product_loaded DEFAULT SYSDATETIME(),
-    CONSTRAINT PK_bronze_erp_product PRIMARY KEY (file_load_id, source_row_num)
+    CONSTRAINT PK_bronze_erp_product PRIMARY KEY (file_id, source_row_num)
 );
 GO
 
 IF OBJECT_ID(N'bronze.erp_category') IS NULL
 CREATE TABLE bronze.erp_category (
-    file_load_id   int NOT NULL,
+    file_id        int NOT NULL,
     source_row_num int NOT NULL,
     category_code  nvarchar(200) NULL,
     category_name  nvarchar(400) NULL,
     department     nvarchar(200) NULL,
     loaded_at      datetime2(3) NOT NULL CONSTRAINT DF_bronze_category_loaded DEFAULT SYSDATETIME(),
-    CONSTRAINT PK_bronze_erp_category PRIMARY KEY (file_load_id, source_row_num)
+    CONSTRAINT PK_bronze_erp_category PRIMARY KEY (file_id, source_row_num)
 );
 GO
 
 IF OBJECT_ID(N'bronze.crm_customer') IS NULL
 CREATE TABLE bronze.crm_customer (
-    file_load_id   int NOT NULL,
+    file_id        int NOT NULL,
     source_row_num int NOT NULL,
     extract_type   nvarchar(50)  NULL,
     customer_id    nvarchar(200) NULL,
@@ -60,13 +60,13 @@ CREATE TABLE bronze.crm_customer (
     updated_at     nvarchar(200) NULL,
     raw_json       nvarchar(max) NULL,   -- optional: the original object, for drift/debugging
     loaded_at      datetime2(3) NOT NULL CONSTRAINT DF_bronze_customer_loaded DEFAULT SYSDATETIME(),
-    CONSTRAINT PK_bronze_crm_customer PRIMARY KEY (file_load_id, source_row_num)
+    CONSTRAINT PK_bronze_crm_customer PRIMARY KEY (file_id, source_row_num)
 );
 GO
 
 IF OBJECT_ID(N'bronze.pos_sales') IS NULL
 CREATE TABLE bronze.pos_sales (
-    file_load_id   int NOT NULL,
+    file_id        int NOT NULL,
     source_row_num int NOT NULL,
     order_id       nvarchar(200) NULL,
     line_number    nvarchar(200) NULL,
@@ -79,13 +79,13 @@ CREATE TABLE bronze.pos_sales (
     discount_pct   nvarchar(200) NULL,
     payment_method nvarchar(200) NULL,
     loaded_at      datetime2(3) NOT NULL CONSTRAINT DF_bronze_sales_loaded DEFAULT SYSDATETIME(),
-    CONSTRAINT PK_bronze_pos_sales PRIMARY KEY (file_load_id, source_row_num)
+    CONSTRAINT PK_bronze_pos_sales PRIMARY KEY (file_id, source_row_num)
 );
 GO
 
 IF OBJECT_ID(N'bronze.returns') IS NULL
 CREATE TABLE bronze.returns (
-    file_load_id   int NOT NULL,
+    file_id        int NOT NULL,
     source_row_num int NOT NULL,
     return_id      nvarchar(200) NULL,
     order_id       nvarchar(200) NULL,
@@ -94,6 +94,6 @@ CREATE TABLE bronze.returns (
     quantity       nvarchar(200) NULL,
     reason         nvarchar(400) NULL,
     loaded_at      datetime2(3) NOT NULL CONSTRAINT DF_bronze_returns_loaded DEFAULT SYSDATETIME(),
-    CONSTRAINT PK_bronze_returns PRIMARY KEY (file_load_id, source_row_num)
+    CONSTRAINT PK_bronze_returns PRIMARY KEY (file_id, source_row_num)
 );
 GO

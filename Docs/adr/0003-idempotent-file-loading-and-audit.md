@@ -14,18 +14,18 @@ data, and every run, file, step, row count and error can be queried.
 1. **Trust the folders**: anything in Landing is new, anything in Archive is done. Simple, but a
    crash between "loaded" and "moved" loads the file twice, and a renamed copy is not caught.
 2. **Track files by name in a table.** Catches reruns, not renamed re-sends.
-3. **Track files by content hash (SHA-256) in `audit.file_load`**, and make the bronze insert and
+3. **Track files by content hash (SHA-256) in `audit.file_log`**, and make the bronze insert and
    the "LOADED" status one transaction.
 
 ## Decision
 
 Option 3:
 
-1. Hash the file. If `audit.file_load` already has that hash with status `LOADED`, record
+1. Hash the file. If `audit.file_log` already has that hash with status `LOADED`, record
    `SKIPPED_DUPLICATE` and move the file to Archive. A filtered unique index on
    `file_hash WHERE status = 'LOADED'` enforces this in the database, not only in Python.
-2. Insert `audit.file_load` (status `STARTED`), bulk insert the rows into bronze tagged with
-   `file_load_id`, set status `LOADED`, all in **one transaction**.
+2. Insert `audit.file_log` (status `STARTED`), bulk insert the rows into bronze tagged with
+   `file_id`, set status `LOADED`, all in **one transaction**.
 3. Move the file to Archive only **after** the commit. If the process dies before the move, the
    next run sees the hash as loaded and just moves the file.
 4. Contract failures (bad name, unreadable, missing required column) record `REJECTED` with the
