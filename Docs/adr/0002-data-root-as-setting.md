@@ -6,7 +6,7 @@
 ## Context
 
 The brief puts the landing zone at `C:\RetailLab\data` but says the location "must be a setting,
-not hard-coded". On this laptop the data lives at `C:\BrightMart\data`. Tests need their own
+not hard-coded". On this laptop the data lives at that default, `C:\RetailLab\data`. Tests need their own
 throwaway folder, and the SQL Agent job runs under a different account from the developer.
 Connection details and e-mail settings must also come from configuration, and no secrets may be
 committed.

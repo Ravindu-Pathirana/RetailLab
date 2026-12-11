@@ -16,7 +16,7 @@ Landing folder ──► bronze (as delivered) ──► silver (typed, clean) �
 ## Repository layout
 
 ```text
-BrightMart\
+RetailLab\
 ├── src\brightmart\          Python package: CLI, settings, contracts, ingestion
 │   └── ingest\              validate, read, load bronze, move files
 ├── config\contracts\        one YAML contract per source (file pattern, required columns, keys)
@@ -35,7 +35,7 @@ Prerequisites: Python 3.11 or 3.12, Git, SQL Server 2025 Developer Edition (with
 Agent), [ODBC Driver 18 for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server),
 `sqlcmd`, and Power BI Desktop.
 
-In PowerShell, from the repo folder (`C:\BrightMart`):
+In PowerShell, from the repo folder (`C:\RetailLab`):
 
 ```powershell
 # 1. Virtual environment and dependencies
@@ -50,7 +50,7 @@ Copy-Item .env.example .env
 notepad .env
 
 # 3. Data: extract BrightMart_dataset.zip so that you have
-#    C:\BrightMart\data\Landing\..., Archive\ and Rejected\   (data\ is git-ignored)
+#    C:\RetailLab\data\Landing\..., Archive\ and Rejected\   (data\ is git-ignored)
 
 # 4. Database
 .\scripts\build_database.ps1 -Server localhost -Database RetailDW

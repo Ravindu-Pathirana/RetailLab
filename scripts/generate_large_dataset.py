@@ -8,7 +8,7 @@ Requirements from the brief:
     data first and put the measured rates in a config dict below)
 
 Usage:
-    python scripts/generate_large_dataset.py --out C:\\BrightMart\\data_large --sales-lines 500000 --seed 42
+    python scripts/generate_large_dataset.py --out C:\\RetailLab\\data_large --sales-lines 500000 --seed 42
 """
 
 from __future__ import annotations
