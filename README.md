@@ -51,6 +51,7 @@ notepad .env
 
 # 3. Data: extract BrightMart_dataset.zip so that you have
 #    C:\RetailLab\data\Landing\..., Archive\ and Rejected\   (data\ is git-ignored)
+#    then keep an untouched copy for resets (see "Reset the data" below)
 
 # 4. Database
 .\scripts\build_database.ps1 -Server localhost -Database RetailDW
@@ -72,6 +73,31 @@ python -m brightmart run --as-of 2026-11-28 --dry-run  # list files, change noth
 ```
 
 The SQL Server Agent job runs `scripts\run_pipeline.ps1` at 06:15 (see `scripts\create_agent_job.sql`).
+
+## Reset the data
+
+Runs move files out of `Landing`, so to replay from Day 0 you need the untouched copy. Make it once,
+right after extracting the dataset (`data_original\` is git-ignored):
+
+```powershell
+Copy-Item C:\RetailLab\data\Landing C:\RetailLab\data_original\Landing -Recurse
+Copy-Item C:\RetailLab\data\README_DATA.md C:\RetailLab\data_original\
+Get-ChildItem C:\RetailLab\data_original\Landing -Recurse -File | ForEach-Object {
+    "{0} *{1}" -f (Get-FileHash $_.FullName).Hash.ToLower(),
+        $_.FullName.Substring("C:\RetailLab\data_original\".Length).Replace('\', '/')
+} | Set-Content C:\RetailLab\data_original\MANIFEST.sha256
+```
+
+Then, whenever you want to start again:
+
+```powershell
+.\scripts\reset_data.ps1          # asks first; -Force skips the question
+```
+
+It empties `Landing`, `Archive` and `Rejected` under `DATA_ROOT`, copies `Landing` back from
+`<DATA_ROOT>_original`, and checks every file against `MANIFEST.sha256`. It does not touch the database
+(rebuild that with `build_database.ps1`). This is the only script that deletes data files; the pipeline
+itself only moves them.
 
 ## Configuration
 

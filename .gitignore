@@ -1,5 +1,6 @@
 # --- Data and secrets: never commit ---
 data/
+data_original/
 .env
 *.env.local
 
