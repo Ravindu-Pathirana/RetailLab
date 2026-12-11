@@ -1,7 +1,7 @@
 -- TODO(you): typed, cleaned tables, one row per business key.
 -- Suggested tables: silver.store, silver.product, silver.category, silver.customer,
 --                   silver.sales_line (key: order_id, line_number), silver.return_line (key: return_id)
--- Each row should keep: the business key, typed columns, source file_load_id, landing_date
+-- Each row should keep: the business key, typed columns, source file_id, landing_date
 -- (so "latest landing date wins" for corrections is easy), and a row hash for change detection.
 --
 -- Example shape (delete once you've designed your own):
@@ -18,6 +18,6 @@
 --     net_sales       decimal(12,2) NOT NULL,    -- rounded half away from zero, per line
 --     payment_method  varchar(20)   NOT NULL,
 --     landing_date    date          NOT NULL,
---     file_load_id    int           NOT NULL,
+--     file_id    int           NOT NULL,
 --     CONSTRAINT PK_silver_sales_line PRIMARY KEY (order_id, line_number)
 -- );

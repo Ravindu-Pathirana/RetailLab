@@ -9,7 +9,7 @@ from datetime import date
 
 
 def start_run(conn, as_of: date, trigger: str) -> int:
-    """Insert audit.run (status RUNNING) and return run_id."""
+    """Insert audit.etl_run (status RUNNING) and return run_id."""
     raise NotImplementedError
 
 
