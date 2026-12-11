@@ -27,8 +27,11 @@ class Settings:
     sql_user: str | None
     sql_password: str | None
     sql_trust_server_cert: bool
+    test_sql_database: str
     smtp_host: str
     smtp_port: int
+    smtp_user: str | None
+    smtp_password: str | None
     alert_from: str
     alert_to: str
     log_dir: Path
@@ -70,8 +73,11 @@ def load_settings(env_file: Path | None = None) -> Settings:
         sql_user=os.getenv("SQL_USER") or None,
         sql_password=os.getenv("SQL_PASSWORD") or None,
         sql_trust_server_cert=os.getenv("SQL_TRUST_SERVER_CERT", "yes").lower() in {"yes", "true", "1"},
+        test_sql_database=os.getenv("TEST_SQL_DATABASE", "RetailDW_Test"),
         smtp_host=os.getenv("SMTP_HOST", "localhost"),
         smtp_port=int(os.getenv("SMTP_PORT", "25")),
+        smtp_user=os.getenv("SMTP_USER") or None,
+        smtp_password=os.getenv("SMTP_PASSWORD") or None,
         alert_from=os.getenv("ALERT_FROM", "pipeline@brightmart.local"),
         alert_to=os.getenv("ALERT_TO", ""),
         log_dir=Path(os.getenv("LOG_DIR", "logs")),
