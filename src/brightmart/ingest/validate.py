@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from brightmart.contracts import Contract
+from brightmart.contracts import Contract, expected_columns
 from brightmart.paths import LandedFile
 
 
@@ -32,7 +32,8 @@ def check_columns(found: dict[str, list[str]], contract: Contract) -> FileCheck:
     so the caller can log them (schema drift).
     """
     extra: dict[str, list[str]] = {}
-    for table, required in contract.required_columns.items():
+    for table in contract.required_columns:
+        required = expected_columns(contract, table)  # nested objects flattened, e.g. name.first
         if table not in found:
             return FileCheck(ok=False, reason=f"Missing table/sheet '{table}'")
         missing = [c for c in required if c not in found[table]]
