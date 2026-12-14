@@ -6,3 +6,5 @@ required_columns:
   returns: [return_id, order_id, line_number, return_date, quantity, reason]
 business_key:
   returns: [return_id]
+bronze_tables:
+  returns: bronze.returns

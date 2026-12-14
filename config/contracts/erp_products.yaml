@@ -7,3 +7,6 @@ required_columns:          # one entry per sheet
 business_key:
   Products: [SKU]
   Categories: [Category Code]
+bronze_tables:
+  Products: bronze.erp_product
+  Categories: bronze.erp_category

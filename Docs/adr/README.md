@@ -10,8 +10,9 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0002 | [Data root is a setting](0002-data-root-as-setting.md) | Proposed |
 | 0003 | [Idempotent file loading and audit trail](0003-idempotent-file-loading-and-audit.md) | Proposed |
 | 0004 | [SCD Type 2 for product and customer, Type 1 for store](0004-scd-type-2-for-product-and-customer.md) | Proposed |
+| 0005 | [Bronze tables: one per file table, all text, lineage and drift on every row](0005-bronze-table-design.md) | Proposed |
 
-Decisions the brief will push you to make next (candidates for 0005+):
+Decisions the brief will push you to make next (candidates for 0006+):
 
 - How to prevent overlapping runs (`sp_getapplock`, lock file, or audit row)
 - Late-arriving customers: inferred member vs. re-pointing facts later

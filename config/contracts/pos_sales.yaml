@@ -7,6 +7,8 @@ required_columns:
           quantity, unit_price, discount_pct, payment_method]
 business_key:
   sales: [order_id, line_number]
+bronze_tables:
+  sales: bronze.pos_sales
 options:
   encoding: utf-8
   delimiter: ","
