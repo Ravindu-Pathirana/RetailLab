@@ -1,21 +1,20 @@
 """The contracts in config/contracts/ match the real dataset (issue #4).
 
 Reads the files under DATA_ROOT (Landing and Archive, so it still works after a pipeline run has
-moved files) and checks each file name and its columns against its source's contract. Skipped
-when no dataset is available, e.g. in CI. Only headers are read, so it is fast.
+moved files) and checks each file name and, through the real readers (Task 7), its columns against
+its source's contract. Skipped when no dataset is available, e.g. in CI. All 28 files read in ~2 s.
 """
 
 from __future__ import annotations
 
-import csv
 import json
 from pathlib import Path
 
 import pytest
-from openpyxl import load_workbook
 
 from brightmart.config import SettingsError, load_settings
 from brightmart.contracts import load_contracts
+from brightmart.ingest.readers import read_raw
 from brightmart.ingest.validate import check_columns
 
 CONTRACTS = load_contracts()
@@ -39,28 +38,6 @@ FILES = _dataset_files()
 pytestmark = pytest.mark.skipif(not FILES, reason="no dataset under DATA_ROOT (expected in CI)")
 
 
-def _columns(path: Path, fmt: str, table_names: list[str]) -> dict[str, list[str]]:
-    if fmt == "csv":
-        with path.open(encoding="utf-8-sig", newline="") as f:
-            return {table_names[0]: next(csv.reader(f))}
-    if fmt == "xlsx":
-        wb = load_workbook(path, read_only=True)
-        try:
-            return {ws.title: [c for c in next(ws.iter_rows(values_only=True)) if c is not None] for ws in wb}
-        finally:
-            wb.close()
-    data = json.loads(path.read_text(encoding="utf-8-sig"))
-    if fmt == "json_object":
-        keys: set[str] = set()
-        for record in data["customers"]:
-            keys.update(record)
-        return {"header": list(data), "customers": sorted(keys)}
-    keys = set()
-    for record in data:
-        keys.update(record)
-    return {table_names[0]: sorted(keys)}
-
-
 def test_every_source_has_files():
     assert {source for source, _ in FILES} == set(CONTRACTS)
 
@@ -69,8 +46,8 @@ def test_every_source_has_files():
 def test_file_matches_its_contract(source, path):
     contract = CONTRACTS[source]
     assert contract.matches(path.name), f"{path.name} does not match {contract.file_pattern.pattern}"
-    found = _columns(path, contract.format, list(contract.required_columns))
-    check = check_columns(found, contract)
+    tables = read_raw(path, contract)
+    check = check_columns({name: list(df.columns) for name, df in tables.items()}, contract)
     assert check.ok, check.reason
     assert check.extra_columns == {}, f"columns not in the contract: {check.extra_columns}"
 

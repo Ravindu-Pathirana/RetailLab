@@ -57,22 +57,38 @@ def bronze_column(name: str) -> str:
     return re.sub(r"[^0-9a-z]+", "_", name.strip().lower()).strip("_")
 
 
-def bronze_columns(contract: Contract, table: str) -> list[str]:
-    """The bronze columns that hold a contract table's required columns, nested ones flattened.
+def child_tables(contract: Contract) -> set[str]:
+    """Tables that sit inside another table's record (the CRM header's 'customers' list)."""
+    return {
+        column
+        for table, columns in contract.required_columns.items()
+        for column in columns
+        if column in contract.required_columns and column != table
+    }
 
-    A required column that is itself another table of the contract (the CRM header's 'customers'
-    list) is not a column of this table.
+
+def expected_columns(contract: Contract, table: str) -> list[str]:
+    """The columns a reader must deliver for a contract table, as the reader names them.
+
+    Nested objects listed in nested_columns are flattened to 'object.field' (name -> name.first,
+    name.last). A required column that is itself another table (the CRM header's 'customers') is
+    delivered as its own table, not as a column.
     """
     nested = contract.nested_columns.get(table, {})
     columns: list[str] = []
     for column in contract.required_columns[table]:
-        if column in contract.required_columns and column != table:
+        if column in child_tables(contract):
             continue
         if column in nested:
-            columns += [bronze_column(f"{column}.{part}") for part in nested[column]]
+            columns += [f"{column}.{part}" for part in nested[column]]
         else:
-            columns.append(bronze_column(column))
+            columns.append(column)
     return columns
+
+
+def bronze_columns(contract: Contract, table: str) -> list[str]:
+    """The bronze columns that hold a contract table's expected columns (ADR 0005)."""
+    return [bronze_column(column) for column in expected_columns(contract, table)]
 
 
 def load_contracts(directory: Path = CONTRACTS_DIR) -> dict[str, Contract]:
