@@ -6,6 +6,8 @@ required_columns:
   stores: [store_code, store_name, city, state, region, open_date]
 business_key:
   stores: [store_code]
+bronze_tables:             # table in the file -> bronze table (Task 6, ADR 0005)
+  stores: bronze.store_master
 options:
   encoding: utf-8
   delimiter: ","

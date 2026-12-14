@@ -22,8 +22,8 @@ trusted star schema. We also need to show what ran and what failed.
 
 Option 2, one SQL schema per layer:
 
-- `bronze`: one table per source, every column `NVARCHAR`, plus `file_id` and the source row
-  number. An exact copy of the file, nothing typed or filtered.
+- `bronze`: one table per table in a source file, every column `NVARCHAR`, plus `run_id`, `file_id`
+  and the source row number. An exact copy of the file, nothing typed or filtered (details in ADR 0005).
 - `silver`: typed, standardized, de-duplicated, one row per business key. Rule violations go to
   `audit.dq_error` with the rule, column, bad value and file.
 - `gold`: dimensions and facts with surrogate keys, history and pre-computed amounts.

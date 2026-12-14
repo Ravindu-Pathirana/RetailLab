@@ -20,7 +20,9 @@ def read_raw(path: Path, contract: Contract) -> dict[str, pd.DataFrame]:
       - csv:         pd.read_csv(path, dtype=str, keep_default_na=False)
       - xlsx:        one DataFrame per sheet (Products, Categories)
       - json_object: CRM file has a header {extract_type, extract_date, record_count}
-                     and a nested customers[] list; decide how to flatten name/contact/address
+                     and a nested customers[] list; return both tables ("header", "customers")
+                     and flatten the objects in contract.nested_columns to "<object>.<field>"
+                     (bronze names them <object>_<field>, ADR 0005)
       - json_array:  returns file is a flat list of objects
     Think about: encoding, a BOM, an unreadable/corrupt file (-> Rejected, not a crash).
     """
