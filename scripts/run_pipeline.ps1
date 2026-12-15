@@ -17,5 +17,5 @@ $repo = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $repo ".venv\Scripts\python.exe"
 
 Set-Location $repo
-& $python -m brightmart run --as-of $AsOf
+& $python -m brightmart run --as-of $AsOf --trigger AGENT
 exit $LASTEXITCODE
