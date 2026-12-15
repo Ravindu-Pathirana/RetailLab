@@ -6,9 +6,11 @@ Examples:
     python -m brightmart run --as-of 2026-11-28 --source pos_sales
     python -m brightmart run-all                                # every date in Landing, oldest first
     python -m brightmart run-all --until 2026-11-30 --dry-run   # which days and files it would take
+    python -m brightmart check-counts                           # file rows = file_log = bronze, per file
+    python -m brightmart check-counts --as-of 2026-11-28
 
-Exit codes (pipeline.EXIT_*): 0 ok, 1 a file failed to load or the run broke, 2 settings or arguments
-wrong, 3 another run is active (nothing changed).
+Exit codes (pipeline.EXIT_*): 0 ok, 1 a file failed to load or the run broke (check-counts: a count
+differs), 2 settings or arguments wrong, 3 another run is active (nothing changed).
 """
 
 from __future__ import annotations
@@ -59,6 +61,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_all.add_argument("--until", type=_parse_date, help="Stop after this date, YYYY-MM-DD")
 
+    counts = sub.add_parser(
+        "check-counts", help="Check that bronze holds exactly the rows of each loaded file (read only)"
+    )
+    counts.add_argument("--as-of", type=_parse_date, help="Only files of this business date, YYYY-MM-DD")
+
     # TODO(you): add commands such as `reprocess-file` and `rebuild-month` (brief, Reliability).
     return parser
 
@@ -79,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
                 _print_plan(pipeline.plan(settings, args.as_of, args.sources), settings, args.as_of)
                 return pipeline.EXIT_OK
             code, days = pipeline.run(settings, args.as_of, args.sources, args.trigger)
+        elif args.command == "check-counts":
+            return _check_counts(settings, args.as_of)
         elif args.command == "run-all":
             if args.dry_run:
                 dates = pipeline.pending_dates(settings, args.sources, args.until)
@@ -102,6 +111,38 @@ def main(argv: list[str] | None = None) -> int:
     for day in days:
         _print_day(day)
     return code
+
+
+def _check_counts(settings, as_of: date | None) -> int:
+    """Print file / file_log / bronze row counts per LOADED file; exit 1 if any differ."""
+    from brightmart.checks.row_counts import check_loaded_files
+    from brightmart.contracts import load_contracts
+    from brightmart.db import connect
+
+    conn = connect(settings)
+    try:
+        checks = check_loaded_files(conn, load_contracts(), settings.archive, as_of=as_of)
+    finally:
+        conn.close()
+    if not checks:
+        print("No loaded files" + (f" for {as_of}" if as_of else ""))
+        return pipeline.EXIT_OK
+    print(f"{'':4} {'date':<10} {'source':<15} {'file':<45} {'file':>9} {'logged':>9} {'bronze':>9}")
+    for c in checks:
+        file_rows = f"{sum(c.file_rows.values()):,}" if c.archived else "-"
+        print(
+            f"{'OK' if c.ok else 'DIFF':<4} {c.landing_date!s:<10} {c.source:<15} {c.file_name:<45} "
+            f"{file_rows:>9} {c.rows_read or 0:>9,} {sum(c.bronze_rows.values()):>9,}"
+        )
+        if not c.ok:
+            print(f"     {c.problem}")
+    bad = [c for c in checks if not c.ok]
+    total = sum(sum(c.bronze_rows.values()) for c in checks)
+    print(
+        f"{len(checks)} files, {total:,} bronze rows: "
+        + (f"{len(bad)} DIFFER" if bad else "all counts match")
+    )
+    return pipeline.EXIT_FAILED if bad else pipeline.EXIT_OK
 
 
 def _print_plan(rows: list[dict], settings, as_of: date) -> None:

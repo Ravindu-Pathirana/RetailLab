@@ -16,3 +16,4 @@ nested_columns:                    # flattened in bronze as <object>_<field>, e.
     address: [city, state]
 options:
   extract_types: [FULL, DELTA]   # day 0 is FULL, later files are DELTA
+  record_count: {field: record_count, table: customers}   # the sender's own count of customers[] (Task 15)
