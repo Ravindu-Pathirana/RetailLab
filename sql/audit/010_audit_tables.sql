@@ -45,12 +45,23 @@ CREATE TABLE audit.file_log (
         CHECK (status IN ('STARTED', 'LOADED', 'REJECTED', 'SKIPPED_DUPLICATE', 'FAILED')),
     rows_read       int            NULL,             -- data rows in the file (all tables/sheets)
     reject_reason   nvarchar(1000) NULL,             -- REJECTED / FAILED only
-    schema_drift    nvarchar(1000) NULL,             -- extra columns seen, if any
+    schema_drift    nvarchar(4000) NULL,             -- extra columns, JSON: {"sales":["channel"]} (Task 9)
     started_at      datetime2(3)   NOT NULL CONSTRAINT DF_audit_file_log_started DEFAULT SYSDATETIME(),
     finished_at     datetime2(3)   NULL,
     CONSTRAINT CK_audit_file_log_reason
-        CHECK (status NOT IN ('REJECTED', 'FAILED') OR reject_reason IS NOT NULL)
+        CHECK (status NOT IN ('REJECTED', 'FAILED') OR reject_reason IS NOT NULL),
+    CONSTRAINT CK_audit_file_log_drift_json CHECK (schema_drift IS NULL OR ISJSON(schema_drift) = 1)
 );
+GO
+
+-- Upgrade for databases built before Task 9 (schema_drift was free text, nvarchar(1000)).
+-- COL_LENGTH is in bytes: nvarchar(1000) = 2000. Both steps are skipped once applied.
+IF COL_LENGTH(N'audit.file_log', N'schema_drift') = 2000
+    ALTER TABLE audit.file_log ALTER COLUMN schema_drift nvarchar(4000) NULL;
+GO
+IF OBJECT_ID(N'audit.CK_audit_file_log_drift_json') IS NULL
+    ALTER TABLE audit.file_log ADD CONSTRAINT CK_audit_file_log_drift_json
+        CHECK (schema_drift IS NULL OR ISJSON(schema_drift) = 1);
 GO
 
 -- A hash may be LOADED only once: this is what makes re-sent files detectable (ADR 0003).
