@@ -72,6 +72,7 @@ python -m brightmart run-all --until 2026-11-30        # replay up to a date
 python -m brightmart run --as-of 2026-11-27            # one business date only (Day 0: initial load)
 python -m brightmart run --as-of 2026-11-28 --source pos_sales
 python -m brightmart run --as-of 2026-11-28 --dry-run  # list and validate files, change nothing
+python -m brightmart check-counts                      # rows in each file = file_log = bronze (read only)
 ```
 
 Each date is one row in `audit.etl_run` (SUCCEEDED, or FAILED if a file failed to load; that file
