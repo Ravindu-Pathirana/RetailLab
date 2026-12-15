@@ -15,9 +15,38 @@ Sketch:
 
 from __future__ import annotations
 
+import json
+
 import pandas as pd
 
+from brightmart.contracts import Contract, bronze_column, expected_columns
 from brightmart.paths import LandedFile
+
+
+def shape_for_bronze(df: pd.DataFrame, contract: Contract, table: str) -> pd.DataFrame:
+    """One table read from a file, shaped as the rows of its bronze table (Task 9, ADR 0005).
+
+    Columns, in order: source_row_num, the contract's columns under their bronze names, then
+    extra_columns. Every column the contract does not know (schema drift) is kept, not dropped: per
+    row as a JSON object under its name as delivered, e.g. {"channel": "web", "store_region": null}.
+    extra_columns is None for every row when the file had no extra columns. run_id and file_id are
+    added by load_to_bronze, which knows them.
+    """
+    contract_columns = expected_columns(contract, table)
+    missing = [c for c in contract_columns if c not in df.columns]
+    if missing:  # validate_file rejects such a file first; this guards against misuse
+        raise ValueError(f"'{table}' is missing contract columns {missing}; validate the file first")
+    drift = [c for c in df.columns if c not in contract_columns]
+
+    shaped = pd.DataFrame({"source_row_num": range(1, len(df) + 1)})
+    for column in contract_columns:
+        shaped[bronze_column(column)] = df[column].to_numpy()
+    if drift:
+        records = df[drift].to_dict("records")
+        shaped["extra_columns"] = [json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in records]
+    else:
+        shaped["extra_columns"] = None
+    return shaped.astype({c: object for c in shaped.columns if c != "source_row_num"})
 
 
 def load_to_bronze(conn, landed: LandedFile, tables: dict[str, pd.DataFrame], run_id: int) -> int:

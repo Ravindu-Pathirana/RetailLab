@@ -7,13 +7,17 @@ validate_file() runs the three file-level checks in order and stops at the first
   3. columns  every table/sheet in the contract is there with its required columns
 
 A file that fails is moved to Rejected with its reason (reject_file); the run carries on with the
-other files. Extra columns do not fail a file: they are reported as schema drift (requirement 1.3).
+other files. Extra columns do not fail a file: they are schema drift (requirement 1.3, Task 9). The
+file still loads, the values go to bronze extra_columns (bronze_loader.shape_for_bronze), and the
+change is logged: a warning in the run log and drift_json in audit.file_log.schema_drift.
 Row-level rules (bad dates, orphan keys, ...) belong in silver, not here: one bad row must never
 reject a whole file.
 """
 
 from __future__ import annotations
 
+import json
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +30,8 @@ from brightmart.ingest.readers import UnreadableFileError, read_raw
 from brightmart.paths import LandedFile, target_path
 
 REASON_SUFFIX = ".reason.txt"
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -46,11 +52,19 @@ class FileValidation:
     extra_columns: dict[str, list[str]] = field(default_factory=dict)  # schema drift, when ok
 
     @property
-    def drift_summary(self) -> str | None:
-        """Extra columns as one line, e.g. "sales: channel, store_region"; None when there are none.
+    def drift_json(self) -> str | None:
+        """Extra columns as JSON, e.g. {"sales":["channel","store_region"]}; None when there are none.
 
-        This is the text that goes into audit.file_log.schema_drift.
+        This is what goes into audit.file_log.schema_drift (Task 9), so audit.v_schema_drift can list
+        each drift column with the first file it appeared in.
         """
+        if not self.extra_columns:
+            return None
+        return json.dumps(self.extra_columns, ensure_ascii=False, separators=(",", ":"))
+
+    @property
+    def drift_summary(self) -> str | None:
+        """Extra columns as one line for people, e.g. "sales: channel, store_region"; None when none."""
         if not self.extra_columns:
             return None
         return "; ".join(f"{table}: {', '.join(cols)}" for table, cols in self.extra_columns.items())
@@ -101,7 +115,10 @@ def validate_file(landed: LandedFile, contract: Contract) -> FileValidation:
     if not columns.ok:
         return FileValidation(ok=False, failed_check="columns", reason=f"Wrong columns: {columns.reason}")
 
-    return FileValidation(ok=True, tables=tables, extra_columns=columns.extra_columns)
+    result = FileValidation(ok=True, tables=tables, extra_columns=columns.extra_columns)
+    if result.extra_columns:  # schema drift: the file still loads, the change is logged (Task 9)
+        log.warning("Schema drift in %s/%s: %s", landed.source, landed.path.name, result.drift_summary)
+    return result
 
 
 def reject_file(landed: LandedFile, rejected_root: Path, validation: FileValidation) -> Path:
