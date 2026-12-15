@@ -8,6 +8,7 @@ jobs:
   test:
     # Windows to match the laptop (paths, pyodbc wheels, PowerShell scripts).
     runs-on: windows-latest
+    timeout-minutes: 15  # a hung test fails the check instead of blocking it for 6 hours
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +31,11 @@ jobs:
       - name: Unit tests
         run: pytest -q
 
-      # Stretch goal: run the end-to-end test in CI against a SQL Server service
+      # The e2e tests need SQL Server, so they run locally (pytest -m e2e, brief 8.3 allows that).
+      # Collecting them here still catches an import error or a typo in them on every push.
+      - name: End-to-end tests load (not run)
+        run: pytest -m e2e --collect-only -q
+
+      # Stretch goal: run the end-to-end tests in CI against a SQL Server service
       # container (Linux runner) or a LocalDB instance (Windows runner):
       #   pytest -m e2e
