@@ -1,4 +1,4 @@
-"""Bronze load against the real test database (Task 11).
+"""Bronze load and re-sent files against the real test database (Tasks 11 and 12).
 
 Run locally: pytest -m e2e tests/e2e/test_bronze_load.py
 
@@ -143,18 +143,84 @@ def test_rejected_file_is_logged_and_moved_to_rejected(db):
     assert row[0] == "REJECTED" and "missing required columns: ['quantity']" in row[1]
 
 
-def test_same_content_cannot_be_loaded_twice(db):
-    """Until Task 12 skips it earlier, the unique hash index stops a second load; the first stays intact."""
+def _process(db, name, content=SALES, day="20261128"):
     conn, run_id, settings = db
-    first = process_file(
-        conn, _land(settings, "sales_20261128.csv", SALES), CONTRACTS["pos_sales"], run_id, settings.archive,
-        settings.rejected,
-    )  # fmt: skip
-    again = process_file(
-        conn, _land(settings, "sales_20261128.csv", SALES), CONTRACTS["pos_sales"], run_id, settings.archive,
-        settings.rejected,
-    )  # fmt: skip
+    path = drop_file(settings.data_root, "pos_sales", day, name, content)
+    landed = LandedFile("pos_sales", date(int(day[:4]), int(day[4:6]), int(day[6:])), path)
+    outcome = process_file(conn, landed, CONTRACTS["pos_sales"], run_id, settings.archive, settings.rejected)
+    return landed, outcome
 
-    assert first.status == "LOADED" and again.status == "FAILED"
-    assert "UX_audit_file_log_hash_loaded" in again.reason
+
+def test_a_loaded_file_copied_back_under_a_new_name_is_skipped(db):
+    """Brief 2.2: re-sent with a new name, same content -> skipped, nothing loaded twice (Task 12)."""
+    conn, run_id, _ = db
+    _, first = _process(db, "sales_20261128.csv")
+    copy, again = _process(db, "sales_20261129.csv", day="20261129")
+
+    assert first.status == "LOADED" and again.status == "SKIPPED_DUPLICATE"
+    assert again.duplicate_of.file_id == first.file_id
+    row = (
+        conn.cursor()
+        .execute(
+            "SELECT status, duplicate_of_file_id, file_hash, rows_read FROM audit.file_log WHERE file_id = ?",
+            again.file_id,
+        )
+        .fetchone()
+    )
+    assert tuple(row) == ("SKIPPED_DUPLICATE", first.file_id, first.file_hash, None)
+    assert _scalar(conn, "SELECT COUNT(*) FROM bronze.pos_sales WHERE run_id = ?", run_id) == 50
+    assert again.moved_to.exists() and not copy.path.exists()  # archived, not deleted
+
+
+def test_crash_between_commit_and_move_is_safe_to_rerun(db):
+    """The load committed but the process died before the move: the rerun archives it, loads nothing."""
+    conn, run_id, settings = db
+    path = drop_file(settings.data_root, "pos_sales", "20261128", "sales_20261128.csv", SALES)
+    landed = LandedFile("pos_sales", date(2026, 11, 28), path)
+    from brightmart.ingest.validate import validate_file
+
+    loaded = bronze_loader.load_to_bronze(
+        conn, landed, CONTRACTS["pos_sales"], validate_file(landed, CONTRACTS["pos_sales"]), run_id
+    )  # committed ... and then no move: the file is still in Landing
+
+    rerun = process_file(conn, landed, CONTRACTS["pos_sales"], run_id, settings.archive, settings.rejected)
+
+    assert rerun.status == "SKIPPED_DUPLICATE" and rerun.duplicate_of.file_id == loaded.file_id
+    assert _scalar(conn, "SELECT COUNT(*) FROM bronze.pos_sales WHERE run_id = ?", run_id) == 50
+    assert rerun.moved_to.name == "sales_20261128.csv" and not path.exists()
+
+
+def test_a_failed_file_is_loaded_on_the_next_try(db, monkeypatch):
+    """Only LOADED counts as done: the same bytes after a FAILED attempt are loaded, not skipped."""
+    conn, run_id, _ = db
+    settings = db[2]
+    real = bronze_loader._bulk_insert
+
+    def server_gone(*args):
+        raise ConnectionError("SQL Server stopped")
+
+    monkeypatch.setattr(bronze_loader, "_bulk_insert", server_gone)
+    landed, failed = _process(db, "sales_20261128.csv")
+    monkeypatch.setattr(bronze_loader, "_bulk_insert", real)  # the cause is fixed: the next run tries again
+
+    retry = process_file(conn, landed, CONTRACTS["pos_sales"], run_id, settings.archive, settings.rejected)
+
+    assert failed.status == "FAILED" and retry.status == "LOADED" and retry.file_hash == failed.file_hash
+    assert _scalar(conn, "SELECT COUNT(*) FROM bronze.pos_sales WHERE run_id = ?", run_id) == 50
+
+
+def test_the_database_itself_refuses_a_second_load_of_the_same_content(db):
+    """Behind the Python check, the unique index UX_audit_file_log_hash_loaded is the last guard."""
+    conn, run_id, settings = db
+    from brightmart.ingest.validate import validate_file
+
+    def load(name):
+        path = drop_file(settings.data_root, "pos_sales", "20261128", name, SALES)
+        landed = LandedFile("pos_sales", date(2026, 11, 28), path)
+        validation = validate_file(landed, CONTRACTS["pos_sales"])
+        return bronze_loader.load_to_bronze(conn, landed, CONTRACTS["pos_sales"], validation, run_id)
+
+    load("sales_20261128.csv")
+    with pytest.raises(bronze_loader.BronzeLoadError, match="UX_audit_file_log_hash_loaded"):
+        load("sales_20261128.csv")  # straight to the loader, past the hash check
     assert _scalar(conn, "SELECT COUNT(*) FROM bronze.pos_sales WHERE run_id = ?", run_id) == 50

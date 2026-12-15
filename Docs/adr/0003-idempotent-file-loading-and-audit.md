@@ -1,7 +1,7 @@
 # 0003. Idempotent file loading, tracked in an audit trail
 
-- Status: Proposed (first draft; the failure cases need testing before this is Accepted)
-- Date: 2026-12-07
+- Status: Accepted (the failure cases below are tested in `tests/e2e/test_bronze_load.py`)
+- Date: 2026-12-07, accepted 2026-12-15 (Tasks 11 and 12)
 
 ## Context
 
@@ -21,9 +21,13 @@ data, and every run, file, step, row count and error can be queried.
 
 Option 3:
 
-1. Hash the file. If `audit.file_log` already has that hash with status `LOADED`, record
-   `SKIPPED_DUPLICATE` and move the file to Archive. A filtered unique index on
-   `file_hash WHERE status = 'LOADED'` enforces this in the database, not only in Python.
+1. Hash the file **first, before any other check**. If `audit.file_log` already has that hash
+   with status `LOADED`, record `SKIPPED_DUPLICATE` with `duplicate_of_file_id` pointing at the
+   loaded file, and move the file to Archive (a numbered name if its name is taken, ADR 0006).
+   The file is not read or validated: the same bytes are the same file whatever its name, so a
+   renamed copy is skipped even if its new name would fail the name check. Only `LOADED` counts:
+   a file that was `REJECTED` or `FAILED` before is checked and tried again. A filtered unique
+   index on `file_hash WHERE status = 'LOADED'` enforces this in the database, not only in Python.
 2. Insert `audit.file_log` (status `STARTED`), bulk insert the rows into bronze tagged with
    `file_id`, set status `LOADED`, all in **one transaction**.
 3. Move the file to Archive only **after** the commit. If the process dies before the move, the
@@ -39,5 +43,13 @@ than duplicating them.
 - A genuinely corrected file with identical bytes would be skipped. That seems right; check it.
 - Reprocessing a file on purpose needs an explicit command that bypasses the hash check
   (and deletes that file's bronze rows first). Not designed yet.
-- A crash leaves `STARTED` rows behind; the next run should mark them `FAILED` (to do).
+- A crash does not leave `STARTED` rows behind: the `STARTED` insert is part of the load's
+  transaction, so SQL Server rolls it back with the rows. The `FAILED` row is written after the
+  rollback, in a transaction of its own; if SQL Server itself is gone, the run log still has the
+  reason.
+- A skipped file keeps its own audit row (with the hash and `duplicate_of_file_id`), so the
+  audit trail shows every file that arrived, not only the ones loaded.
+- Checking the hash and loading are two steps. Two runs at once could both pass the check; the
+  unique index then fails the second load (`FAILED`, file stays in Landing, skipped next run).
+  The run lock (Task 13) stops two runs at once in the first place.
 - The hash is of bytes, so the same data re-exported with different line endings counts as new.

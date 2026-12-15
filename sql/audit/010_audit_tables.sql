@@ -46,11 +46,16 @@ CREATE TABLE audit.file_log (
     rows_read       int            NULL,             -- data rows in the file (all tables/sheets)
     reject_reason   nvarchar(1000) NULL,             -- REJECTED / FAILED only
     schema_drift    nvarchar(4000) NULL,             -- extra columns, JSON: {"sales":["channel"]} (Task 9)
+    duplicate_of_file_id int       NULL              -- SKIPPED_DUPLICATE: the LOADED file with this hash (Task 12)
+        CONSTRAINT FK_audit_file_log_duplicate_of REFERENCES audit.file_log (file_id),
     started_at      datetime2(3)   NOT NULL CONSTRAINT DF_audit_file_log_started DEFAULT SYSDATETIME(),
     finished_at     datetime2(3)   NULL,
     CONSTRAINT CK_audit_file_log_reason
         CHECK (status NOT IN ('REJECTED', 'FAILED') OR reject_reason IS NOT NULL),
-    CONSTRAINT CK_audit_file_log_drift_json CHECK (schema_drift IS NULL OR ISJSON(schema_drift) = 1)
+    CONSTRAINT CK_audit_file_log_drift_json CHECK (schema_drift IS NULL OR ISJSON(schema_drift) = 1),
+    CONSTRAINT CK_audit_file_log_duplicate_of
+        CHECK ((status = 'SKIPPED_DUPLICATE' AND duplicate_of_file_id IS NOT NULL)
+            OR (status <> 'SKIPPED_DUPLICATE' AND duplicate_of_file_id IS NULL))
 );
 GO
 
@@ -62,6 +67,17 @@ GO
 IF OBJECT_ID(N'audit.CK_audit_file_log_drift_json') IS NULL
     ALTER TABLE audit.file_log ADD CONSTRAINT CK_audit_file_log_drift_json
         CHECK (schema_drift IS NULL OR ISJSON(schema_drift) = 1);
+GO
+
+-- Upgrade for databases built before Task 12: a skipped re-sent file points at the file it repeats.
+IF COL_LENGTH(N'audit.file_log', N'duplicate_of_file_id') IS NULL
+    ALTER TABLE audit.file_log ADD duplicate_of_file_id int NULL
+        CONSTRAINT FK_audit_file_log_duplicate_of REFERENCES audit.file_log (file_id);
+GO
+IF OBJECT_ID(N'audit.CK_audit_file_log_duplicate_of') IS NULL
+    ALTER TABLE audit.file_log ADD CONSTRAINT CK_audit_file_log_duplicate_of
+        CHECK ((status = 'SKIPPED_DUPLICATE' AND duplicate_of_file_id IS NOT NULL)
+            OR (status <> 'SKIPPED_DUPLICATE' AND duplicate_of_file_id IS NULL));
 GO
 
 -- A hash may be LOADED only once: this is what makes re-sent files detectable (ADR 0003).
