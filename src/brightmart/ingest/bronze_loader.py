@@ -12,8 +12,8 @@ ADR 0003 and 0005. For one file that passed validate_file:
 On any error the transaction is rolled back, a FAILED file_log row with the reason is written in a
 transaction of its own, and BronzeLoadError is raised. Moving the file to Archive happens only after
 the commit (ingest.process.process_file), so a crash between commit and move is safe to rerun.
-Skipping a file whose hash is already LOADED is Task 12; until then the unique index
-UX_audit_file_log_hash_loaded stops a second load (the file is marked FAILED).
+A file whose hash is already LOADED never gets here: process_file skips it first (Task 12). The unique
+index UX_audit_file_log_hash_loaded is the database's own guard behind that check.
 """
 
 from __future__ import annotations
@@ -83,16 +83,19 @@ def shape_for_bronze(df: pd.DataFrame, contract: Contract, table: str) -> pd.Dat
     return shaped.astype({c: object for c in shaped.columns if c != "source_row_num"})
 
 
-def load_to_bronze(conn, landed: LandedFile, contract: Contract, validation, run_id: int) -> LoadResult:
+def load_to_bronze(
+    conn, landed: LandedFile, contract: Contract, validation, run_id: int, file_hash: str | None = None
+) -> LoadResult:
     """Load one validated file into bronze and mark it LOADED, all in one transaction.
 
     validation is the FileValidation from validate_file (ok, with the tables already read).
+    file_hash is the file's SHA-256 if the caller already has it (process_file does), else computed.
     conn must have autocommit off (db.connect does this). Raises BronzeLoadError on any failure,
     after rolling back and recording the file as FAILED.
     """
     if not validation.ok:
         raise ValueError(f"{landed.path.name} did not pass validation; reject it, do not load it")
-    file_hash = file_sha256(landed.path)
+    file_hash = file_hash or file_sha256(landed.path)
     size = landed.path.stat().st_size
     shaped = {
         contract.bronze_tables[table]: shape_for_bronze(df, contract, table)
