@@ -1,5 +1,7 @@
 # BrightMart Retail Data Platform
 
+[![CI](https://github.com/Ravindu-Pathirana/RetailLab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Ravindu-Pathirana/RetailLab/actions/workflows/ci.yml)
+
 Files dropped in a landing folder are validated, loaded once into SQL Server, cleaned through
 bronze, silver and gold layers, and served to a Power BI report every morning by 07:00.
 
@@ -26,7 +28,7 @@ RetailLab\
 ├── docs\                    ADRs and the other written deliverables
 ├── powerbi\                 the .pbix report
 ├── data\                    local data root, git-ignored (Landing, Archive, Rejected)
-└── .github\workflows\       CI: lint + unit tests on every push
+└── .github\workflows\       CI: lint + unit tests on every push and pull request
 ```
 
 ## Setup on Windows
@@ -80,6 +82,21 @@ stays in Landing for the next run). `run-all` stops at the first failed day so t
 land before it. Exit codes: 0 ok, 1 failed, 2 settings or arguments wrong, 3 another run is active.
 
 The SQL Server Agent job runs `scripts\run_pipeline.ps1` at 06:15 (see `scripts\create_agent_job.sql`).
+
+## Tests
+
+Two levels (requirement 8.3):
+
+| Level | Command | Needs | Where it runs |
+| --- | --- | --- | --- |
+| Lint + unit tests | `ruff check . ; ruff format --check . ; pytest` | nothing (no database, no data) | CI on every push and pull request; required to merge into `main` |
+| End-to-end | `pytest -m e2e` | SQL Server with `RetailDW_Test` built (`.\scripts\build_database.ps1 -Server localhost -Database RetailDW_Test`) | locally, before a PR that touches loading or SQL |
+
+The end-to-end tests run the pipeline against `RetailDW_Test` and delete what they wrote.
+`tests/e2e/test_one_day.py` runs Day 0 and Day 1 through the CLI on the small hand-made files in
+`tests/fixtures/landing/`, and `tests/e2e/test_row_counts.py` replays the whole real dataset when
+it is present under `DATA_ROOT`. CI loads (collects) the end-to-end tests without running them, so
+a broken import in them still fails the check.
 
 ## Reset the data
 

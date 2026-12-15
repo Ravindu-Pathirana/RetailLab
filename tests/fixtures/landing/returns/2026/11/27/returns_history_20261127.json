@@ -1,0 +1,4 @@
+[
+  {"return_id": "RT001", "order_id": "SO001", "line_number": 1, "return_date": "2025-01-20", "quantity": 1, "reason": "Damaged"},
+  {"return_id": "RT002", "order_id": "SO999", "line_number": 1, "return_date": "yesterday", "quantity": 1, "reason": "changed mind"}
+]

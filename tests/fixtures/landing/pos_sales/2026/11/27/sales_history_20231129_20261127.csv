@@ -1,0 +1,7 @@
+order_id,line_number,order_date,store_code,customer_id,product_sku,quantity,unit_price,discount_pct,payment_method
+SO001,1,2025-01-15,STR001,C001,SKU-1,2,3.50,0.10,Card
+SO001,2,15/01/2025,STR001,C001,SKU-2,1,$12.50,,Card
+SO002,1,20251231,str002,,SKU-1,1,3.50,0,Cash
+SO003,1,N/A,STR001,C002,SKU-3,-1,4.00,0,Card
+SO003,1,N/A,STR001,C002,SKU-3,-1,4.00,0,Card
+SO004,1,2026-11-27,STR003,C999,SKU-2,,12.50,0,card

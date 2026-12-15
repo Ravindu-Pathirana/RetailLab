@@ -1,0 +1,4 @@
+store_code,store_name,city,state,region,open_date
+STR001,BrightMart Minneapolis,Minneapolis, MN ,North,2016-03-11
+str002,BrightMart Milwaukee,Milwaukee,WI,North,12/04/2020
+STR003,BrightMart Denver,,CO,West,20261130
