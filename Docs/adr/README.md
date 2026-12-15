@@ -11,8 +11,9 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0003 | [Idempotent file loading and audit trail](0003-idempotent-file-loading-and-audit.md) | Proposed |
 | 0004 | [SCD Type 2 for product and customer, Type 1 for store](0004-scd-type-2-for-product-and-customer.md) | Proposed |
 | 0005 | [Bronze tables: one per file table, all text, lineage and drift on every row](0005-bronze-table-design.md) | Proposed |
+| 0006 | [A file name already in Archive or Rejected: keep both, number the newcomer](0006-file-name-clash-in-archive-and-rejected.md) | Proposed |
 
-Decisions the brief will push you to make next (candidates for 0006+):
+Decisions the brief will push you to make next (candidates for 0007+):
 
 - How to prevent overlapping runs (`sp_getapplock`, lock file, or audit row)
 - Late-arriving customers: inferred member vs. re-pointing facts later

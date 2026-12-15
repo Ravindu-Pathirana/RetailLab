@@ -8,7 +8,6 @@ import pytest
 
 from brightmart.cli import main
 from brightmart.contracts import load_contracts
-from brightmart.ingest.file_mover import TargetExistsError
 from brightmart.ingest.validate import REASON_SUFFIX, reject_file, validate_file
 from brightmart.paths import LandedFile
 from tests.conftest import drop_file
@@ -111,17 +110,32 @@ def test_reject_moves_the_file_to_rejected_with_a_reason_note(data_root):
     assert "reason: Wrong columns: 'sales' is missing required columns: ['quantity']" in note
 
 
-def test_reject_never_overwrites_and_leaves_the_file_in_landing(data_root):
+def test_reject_never_overwrites_an_earlier_rejected_file(data_root):
+    folder = data_root / "Rejected" / "pos_sales" / "2026" / "11" / "28"
+    folder.mkdir(parents=True)
+    (folder / "sales_20261128.csv").write_text("rejected yesterday", encoding="utf-8")
+    (folder / ("sales_20261128.csv" + REASON_SUFFIX)).write_text("reason: earlier", encoding="utf-8")
     landed = _landed(data_root, "pos_sales", "sales_20261128.csv", "")
-    check = validate_file(landed, CONTRACTS["pos_sales"])
-    earlier = data_root / "Rejected" / "pos_sales" / "2026" / "11" / "28" / "sales_20261128.csv"
-    earlier.parent.mkdir(parents=True)
-    earlier.write_text("rejected yesterday", encoding="utf-8")
 
-    with pytest.raises(TargetExistsError):
-        reject_file(landed, data_root / "Rejected", check)
+    moved = reject_file(landed, data_root / "Rejected", validate_file(landed, CONTRACTS["pos_sales"]))
 
-    assert landed.path.exists() and earlier.read_text(encoding="utf-8") == "rejected yesterday"
+    assert moved.name == "sales_20261128__2.csv" and not landed.path.exists()
+    assert "File is empty" in (folder / ("sales_20261128__2.csv" + REASON_SUFFIX)).read_text(encoding="utf-8")
+    assert (folder / "sales_20261128.csv").read_text(encoding="utf-8") == "rejected yesterday"
+    assert (folder / ("sales_20261128.csv" + REASON_SUFFIX)).read_text(encoding="utf-8") == "reason: earlier"
+
+
+def test_reject_keeps_file_and_note_names_together(data_root):
+    """A stray note without its file still blocks the name, so a note never describes the wrong file."""
+    folder = data_root / "Rejected" / "pos_sales" / "2026" / "11" / "28"
+    folder.mkdir(parents=True)
+    (folder / ("sales_20261128.csv" + REASON_SUFFIX)).write_text("orphan note", encoding="utf-8")
+    landed = _landed(data_root, "pos_sales", "sales_20261128.csv", "")
+
+    moved = reject_file(landed, data_root / "Rejected", validate_file(landed, CONTRACTS["pos_sales"]))
+
+    assert moved.name == "sales_20261128__2.csv"
+    assert (folder / ("sales_20261128.csv" + REASON_SUFFIX)).read_text(encoding="utf-8") == "orphan note"
 
 
 def test_a_file_that_passed_cannot_be_rejected(data_root):

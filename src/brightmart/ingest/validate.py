@@ -21,9 +21,9 @@ from pathlib import Path
 import pandas as pd
 
 from brightmart.contracts import Contract, expected_columns
-from brightmart.ingest.file_mover import TargetExistsError, move_file
+from brightmart.ingest.file_mover import free_target, move_file
 from brightmart.ingest.readers import UnreadableFileError, read_raw
-from brightmart.paths import LandedFile, target_path
+from brightmart.paths import LandedFile
 
 REASON_SUFFIX = ".reason.txt"
 
@@ -109,23 +109,22 @@ def reject_file(landed: LandedFile, rejected_root: Path, validation: FileValidat
 
     The note (<file>.reason.txt) lets anyone see why a file was rejected by opening the folder,
     without SQL Server; the pipeline also records the reason in audit.file_log.reject_reason.
-    Like every move, this never overwrites: if the file or its note is already in Rejected,
-    TargetExistsError is raised and nothing is moved.
+    Like every move, this never overwrites: if the name is taken in Rejected, the file and its note
+    get a numbered name together (sales_20261128__2.csv + sales_20261128__2.csv.reason.txt, ADR 0006).
     """
     if validation.ok:
         raise ValueError(f"{landed.path.name} passed validation; refusing to reject it")
-    target = target_path(rejected_root, landed)
-    note = target.with_name(target.name + REASON_SUFFIX)
-    if note.exists():
-        raise TargetExistsError(f"{note} already exists; refusing to overwrite")
-    moved = move_file(landed, rejected_root)
-    note.write_text(
-        f"file: {landed.path.name}\n"
-        f"source: {landed.source}\n"
-        f"landing_date: {landed.landing_date:%Y-%m-%d}\n"
-        f"rejected_at: {datetime.now():%Y-%m-%d %H:%M:%S}\n"
-        f"failed_check: {validation.failed_check}\n"
-        f"reason: {validation.reason}\n",
-        encoding="utf-8",
-    )
+    target = free_target(rejected_root, landed, also_free=(REASON_SUFFIX,))
+    moved = move_file(landed, rejected_root, target)
+    with moved.with_name(moved.name + REASON_SUFFIX).open(
+        "x", encoding="utf-8"
+    ) as note:  # "x": never overwrite
+        note.write(
+            f"file: {landed.path.name}\n"
+            f"source: {landed.source}\n"
+            f"landing_date: {landed.landing_date:%Y-%m-%d}\n"
+            f"rejected_at: {datetime.now():%Y-%m-%d %H:%M:%S}\n"
+            f"failed_check: {validation.failed_check}\n"
+            f"reason: {validation.reason}\n"
+        )
     return moved
