@@ -1,26 +1,60 @@
-"""Load raw tables into their bronze tables and record the file in audit.file_log.
+"""Bulk insert a validated file into bronze, with its audit.file_log row, in ONE transaction (Task 11).
 
-TODO(you): see docs/adr/0003-idempotent-file-loading-and-audit.md for the agreed approach.
-Sketch:
-  1. Hash the file (SHA-256). If audit.file_log already has that hash with status LOADED,
-     skip it (re-sent file under a new name) and move it to Archive.
-  2. Insert an audit.file_log row (status STARTED), get file_id.
-  3. Bulk insert each table into contract.bronze_tables[table] with run_id, file_id and the
-     source row number (1-based), in ONE transaction together with the status change to LOADED.
-     Column names via contracts.bronze_column(); columns not in the contract go to extra_columns
-     as JSON and are listed in file_log.schema_drift; a value too long for its column fails the
-     whole file (ADR 0005).
-  4. Only after commit, move the file to Archive.
+ADR 0003 and 0005. For one file that passed validate_file:
+
+  1. hash the file (SHA-256) and insert its audit.file_log row (status STARTED), getting file_id;
+  2. bulk insert every table into contract.bronze_tables[table], each row tagged with run_id,
+     file_id and source_row_num (shape_for_bronze);
+  3. set the file_log row to LOADED, with rows_read and schema_drift;
+  4. commit. Steps 1-4 are one transaction: either all of the file is in bronze and LOADED, or none
+     of it is. A process killed or a SQL Server stopped mid-load leaves no rows behind.
+
+On any error the transaction is rolled back, a FAILED file_log row with the reason is written in a
+transaction of its own, and BronzeLoadError is raised. Moving the file to Archive happens only after
+the commit (ingest.process.process_file), so a crash between commit and move is safe to rerun.
+Skipping a file whose hash is already LOADED is Task 12; until then the unique index
+UX_audit_file_log_hash_loaded stops a second load (the file is marked FAILED).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+from dataclasses import dataclass, field
 
 import pandas as pd
 
 from brightmart.contracts import Contract, bronze_column, expected_columns
 from brightmart.paths import LandedFile
+
+BATCH_ROWS = 20_000  # rows per executemany call: bounded memory for the 0.5M-row history
+REASON_MAX = 1000  # audit.file_log.reject_reason is nvarchar(1000)
+
+
+class BronzeLoadError(RuntimeError):
+    """The file could not be loaded; nothing of it is in bronze. The message is the logged reason."""
+
+    def __init__(self, reason: str, file_id: int | None = None):
+        super().__init__(reason)
+        self.reason = reason
+        self.file_id = file_id  # the FAILED audit.file_log row, if it could be written
+
+
+@dataclass
+class LoadResult:
+    file_id: int
+    file_hash: str
+    rows: int  # all tables together
+    rows_by_table: dict[str, int] = field(default_factory=dict)  # bronze table -> rows
+
+
+def file_sha256(path) -> str:
+    """SHA-256 of the file's bytes, lower-case hex (64 characters), read in 1 MB chunks."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def shape_for_bronze(df: pd.DataFrame, contract: Contract, table: str) -> pd.DataFrame:
@@ -49,6 +83,133 @@ def shape_for_bronze(df: pd.DataFrame, contract: Contract, table: str) -> pd.Dat
     return shaped.astype({c: object for c in shaped.columns if c != "source_row_num"})
 
 
-def load_to_bronze(conn, landed: LandedFile, tables: dict[str, pd.DataFrame], run_id: int) -> int:
-    """Return the number of rows written to bronze."""
-    raise NotImplementedError
+def load_to_bronze(conn, landed: LandedFile, contract: Contract, validation, run_id: int) -> LoadResult:
+    """Load one validated file into bronze and mark it LOADED, all in one transaction.
+
+    validation is the FileValidation from validate_file (ok, with the tables already read).
+    conn must have autocommit off (db.connect does this). Raises BronzeLoadError on any failure,
+    after rolling back and recording the file as FAILED.
+    """
+    if not validation.ok:
+        raise ValueError(f"{landed.path.name} did not pass validation; reject it, do not load it")
+    file_hash = file_sha256(landed.path)
+    size = landed.path.stat().st_size
+    shaped = {
+        contract.bronze_tables[table]: shape_for_bronze(df, contract, table)
+        for table, df in validation.tables.items()
+        if table in contract.bronze_tables  # an extra sheet the contract does not know is not loaded
+    }
+    total = sum(len(df) for df in shaped.values())
+    cursor = conn.cursor()
+    try:
+        file_id = cursor.execute(
+            """INSERT audit.file_log (run_id, source_name, file_name, relative_path, landing_date,
+                                      file_hash, file_size_bytes, status)
+               OUTPUT inserted.file_id
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'STARTED')""",
+            run_id, landed.source, landed.path.name, str(landed.relative_path), landed.landing_date,
+            file_hash, size,
+        ).fetchone()[0]  # fmt: skip
+        for table, df in shaped.items():
+            _check_lengths(cursor, table, df)
+            _bulk_insert(cursor, table, df, run_id, file_id)
+        cursor.execute(
+            """UPDATE audit.file_log
+               SET status = 'LOADED', rows_read = ?, schema_drift = ?, finished_at = SYSDATETIME()
+               WHERE file_id = ?""",
+            total, validation.drift_json, file_id,
+        )  # fmt: skip
+        conn.commit()
+    except Exception as e:
+        _rollback(conn)
+        reason = str(e.reason if isinstance(e, BronzeLoadError) else f"{type(e).__name__}: {e}")
+        failed_id = _record_failed(conn, landed, run_id, file_hash, size, reason)
+        raise BronzeLoadError(reason, failed_id) from e
+    return LoadResult(file_id, file_hash, total, {table: len(df) for table, df in shaped.items()})
+
+
+def _columns(cursor, table: str) -> dict[str, int]:
+    """{column: max characters} of a bronze table's NVARCHAR columns; -1 means nvarchar(max)."""
+    rows = cursor.execute(
+        """SELECT c.name, CASE WHEN c.max_length = -1 THEN -1 ELSE c.max_length / 2 END
+           FROM sys.columns AS c
+           WHERE c.object_id = OBJECT_ID(?) AND TYPE_NAME(c.user_type_id) = 'nvarchar'""",
+        table,
+    ).fetchall()
+    if not rows:
+        raise BronzeLoadError(f"Bronze table {table} does not exist; run scripts/build_database.ps1")
+    return {name: size for name, size in rows}
+
+
+def _check_lengths(cursor, table: str, df: pd.DataFrame) -> None:
+    """Fail the file with a clear reason if a value is longer than its column (no silent truncation)."""
+    for column, size in _columns(cursor, table).items():
+        if size == -1 or column not in df.columns:
+            continue
+        lengths = df[column].map(lambda v: len(v) if isinstance(v, str) else 0)
+        if len(lengths) and lengths.max() > size:
+            row = int(df.loc[lengths.idxmax(), "source_row_num"])
+            raise BronzeLoadError(
+                f"Value too long for {table}.{column}: {lengths.max()} characters at source row {row}, "
+                f"the column holds {size}"
+            )
+
+
+def _bulk_insert(cursor, table: str, df: pd.DataFrame, run_id: int, file_id: int) -> None:
+    """Insert in batches with pyodbc fast_executemany (one round trip per batch, not per row)."""
+    if df.empty:
+        return
+    import pyodbc  # lazy: unit tests run without an ODBC driver
+
+    sizes = _columns(cursor, table)
+    columns = ["run_id", "file_id", *df.columns]
+    sql = f"INSERT {table} ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})"
+    values = df.astype(object).where(df.notna(), None).itertuples(index=False, name=None)
+    # A cursor of its own: setinputsizes stays on a cursor, and would break the next query on it.
+    # Same connection, so still the same transaction.
+    insert = cursor.connection.cursor()
+    try:
+        insert.fast_executemany = True
+        insert.setinputsizes(
+            [(pyodbc.SQL_INTEGER, 0, 0)] * 3  # run_id, file_id, source_row_num
+            + [(pyodbc.SQL_WVARCHAR, 0 if sizes[c] == -1 else sizes[c], 0) for c in df.columns[1:]]
+        )
+        batch: list[tuple] = []
+        for row in values:
+            batch.append((run_id, file_id, *row))
+            if len(batch) == BATCH_ROWS:
+                insert.executemany(sql, batch)
+                batch = []
+        if batch:
+            insert.executemany(sql, batch)
+    finally:
+        insert.close()
+
+
+def _record_failed(
+    conn, landed: LandedFile, run_id: int, file_hash: str, size: int, reason: str
+) -> int | None:
+    """Write the FAILED file_log row in a transaction of its own (the load's was rolled back)."""
+    try:
+        cursor = conn.cursor()
+        file_id = cursor.execute(
+            """INSERT audit.file_log (run_id, source_name, file_name, relative_path, landing_date, file_hash,
+                                      file_size_bytes, status, reject_reason, finished_at)
+               OUTPUT inserted.file_id
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'FAILED', ?, SYSDATETIME())""",
+            run_id, landed.source, landed.path.name, str(landed.relative_path), landed.landing_date,
+            file_hash, size, reason[:REASON_MAX],
+        ).fetchone()[0]  # fmt: skip
+        conn.commit()
+        return file_id
+    except Exception:  # SQL Server itself may be the problem: the caller still gets the reason
+        _rollback(conn)
+        return None
+
+
+def _rollback(conn) -> None:
+    """Roll back; if the connection is already gone, SQL Server rolls back on its own."""
+    try:
+        conn.rollback()
+    except Exception:
+        pass
