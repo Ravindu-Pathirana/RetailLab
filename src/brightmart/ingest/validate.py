@@ -1,15 +1,31 @@
-"""File-level validation against a contract.
+"""File-level validation against a contract (Task 8, requirement 1.2).
 
-A file that fails here is moved to Rejected with a reason; the run carries on.
-Row-level rules (bad dates, orphan keys, ...) belong in silver, not here.
+validate_file() runs the three file-level checks in order and stops at the first failure:
+
+  1. name     the file name matches the contract's file_pattern
+  2. read     the file can be read as the contract's format (readers.read_raw)
+  3. columns  every table/sheet in the contract is there with its required columns
+
+A file that fails is moved to Rejected with its reason (reject_file); the run carries on with the
+other files. Extra columns do not fail a file: they are reported as schema drift (requirement 1.3).
+Row-level rules (bad dates, orphan keys, ...) belong in silver, not here: one bad row must never
+reject a whole file.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
 
 from brightmart.contracts import Contract, expected_columns
-from brightmart.paths import LandedFile
+from brightmart.ingest.file_mover import TargetExistsError, move_file
+from brightmart.ingest.readers import UnreadableFileError, read_raw
+from brightmart.paths import LandedFile, target_path
+
+REASON_SUFFIX = ".reason.txt"
 
 
 @dataclass
@@ -17,6 +33,27 @@ class FileCheck:
     ok: bool
     reason: str | None = None
     extra_columns: dict[str, list[str]] = field(default_factory=dict)  # schema drift, log it
+
+
+@dataclass
+class FileValidation:
+    """The outcome of validate_file for one landed file."""
+
+    ok: bool
+    failed_check: str | None = None  # name | read | columns, when not ok
+    reason: str | None = None  # the reject reason, when not ok
+    tables: dict[str, pd.DataFrame] = field(default_factory=dict)  # what the reader returned, when ok
+    extra_columns: dict[str, list[str]] = field(default_factory=dict)  # schema drift, when ok
+
+    @property
+    def drift_summary(self) -> str | None:
+        """Extra columns as one line, e.g. "sales: channel, store_region"; None when there are none.
+
+        This is the text that goes into audit.file_log.schema_drift.
+        """
+        if not self.extra_columns:
+            return None
+        return "; ".join(f"{table}: {', '.join(cols)}" for table, cols in self.extra_columns.items())
 
 
 def check_file_name(landed: LandedFile, contract: Contract) -> FileCheck:
@@ -43,3 +80,52 @@ def check_columns(found: dict[str, list[str]], contract: Contract) -> FileCheck:
         if drift:
             extra[table] = drift
     return FileCheck(ok=True, extra_columns=extra)
+
+
+def validate_file(landed: LandedFile, contract: Contract) -> FileValidation:
+    """Run the file-level checks in order (name, read, columns) and stop at the first failure.
+
+    The name is checked first so a stray file is never opened, and the columns last because they
+    need the file read. On success the tables are returned, so the file is read only once.
+    """
+    name = check_file_name(landed, contract)
+    if not name.ok:
+        return FileValidation(ok=False, failed_check="name", reason=f"Wrong file name: {name.reason}")
+
+    try:
+        tables = read_raw(landed.path, contract)
+    except UnreadableFileError as e:
+        return FileValidation(ok=False, failed_check="read", reason=f"Unreadable file: {e}")
+
+    columns = check_columns({table: list(df.columns) for table, df in tables.items()}, contract)
+    if not columns.ok:
+        return FileValidation(ok=False, failed_check="columns", reason=f"Wrong columns: {columns.reason}")
+
+    return FileValidation(ok=True, tables=tables, extra_columns=columns.extra_columns)
+
+
+def reject_file(landed: LandedFile, rejected_root: Path, validation: FileValidation) -> Path:
+    """Move a file that failed validation to Rejected, with a note of the reason beside it.
+
+    The note (<file>.reason.txt) lets anyone see why a file was rejected by opening the folder,
+    without SQL Server; the pipeline also records the reason in audit.file_log.reject_reason.
+    Like every move, this never overwrites: if the file or its note is already in Rejected,
+    TargetExistsError is raised and nothing is moved.
+    """
+    if validation.ok:
+        raise ValueError(f"{landed.path.name} passed validation; refusing to reject it")
+    target = target_path(rejected_root, landed)
+    note = target.with_name(target.name + REASON_SUFFIX)
+    if note.exists():
+        raise TargetExistsError(f"{note} already exists; refusing to overwrite")
+    moved = move_file(landed, rejected_root)
+    note.write_text(
+        f"file: {landed.path.name}\n"
+        f"source: {landed.source}\n"
+        f"landing_date: {landed.landing_date:%Y-%m-%d}\n"
+        f"rejected_at: {datetime.now():%Y-%m-%d %H:%M:%S}\n"
+        f"failed_check: {validation.failed_check}\n"
+        f"reason: {validation.reason}\n",
+        encoding="utf-8",
+    )
+    return moved
