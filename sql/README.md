@@ -9,8 +9,8 @@ Run in file-name order to rebuild `RetailDW` on an empty server:
 | Folder | What lives here |
 | --- | --- |
 | `00_setup` | Database and schemas |
-| `audit` | `etl_run`, `file_log`, `step_log`, `dq_error`, `dq_score`, `watermark`, `reconciliation` (`010`); views such as `v_schema_drift` (`020`) |
-| `bronze` | One table per source, every column NVARCHAR, exactly as delivered |
+| `audit` | `etl_run`, `file_log`, `step_log`, `dq_error`, `dq_score`, `watermark`, `reconciliation` (`010`); views `v_run_summary`, `v_run_log`, `v_schema_drift` (`020`) |
+| `bronze` | One table per source, every column NVARCHAR, exactly as delivered (`100`); view `audit.v_bronze_row_counts` (`110`) |
 | `silver` | Typed, standardized, de-duplicated tables + load procedures |
 | `gold` | Star schema: dimensions (SCD2 for product/customer), facts, views for Power BI |
 
@@ -20,3 +20,34 @@ Rules of thumb:
   `tests/unit/test_sql_scripts.py` checks this in CI, plus that every folder here is in the build.
 - Number files so the build order is obvious (`100_`, `110_`, ...).
 - Files marked `TODO` are placeholders for you to design.
+
+## Querying the audit trail
+
+Every run, file, step, row count and error is recorded (requirement 5.2). Useful queries:
+
+```sql
+-- One row per run: when, how long, what happened to the files, rows loaded, failed steps
+SELECT TOP (10) * FROM audit.v_run_summary ORDER BY run_id DESC;
+
+-- Every step of one run, with rows, duration, the file it worked on and the error text
+SELECT step_id, step_name, source_name, step_status, rows_affected, step_duration_ms,
+       file_name, file_status, error_message
+FROM audit.v_run_log WHERE run_id = 42 ORDER BY step_id;
+
+-- Everything that went wrong in the last 7 days: failed or skipped steps with their reason
+SELECT as_of_date, step_name, source_name, step_status, file_name, error_message
+FROM audit.v_run_log
+WHERE step_status IN ('FAILED', 'SKIPPED') AND as_of_date >= DATEADD(DAY, -7, CAST(GETDATE() AS date))
+ORDER BY run_id, step_id;
+
+-- When was each source last loaded?
+SELECT source_name, MAX(landing_date) AS last_landing_date, MAX(finished_at) AS last_loaded_at
+FROM audit.file_log WHERE status = 'LOADED' GROUP BY source_name;
+
+-- Rows logged vs rows in bronze, per file (Task 15)
+SELECT * FROM audit.v_bronze_row_counts WHERE is_match = 0;
+```
+
+Step statuses: `SUCCEEDED`; `SKIPPED` when the step had nothing to do by design (a re-sent file, a
+file rejected by validation; the reason is in `error_message`); `FAILED` with the error. A step left
+`RUNNING` by a killed process is closed as `FAILED` ("Abandoned") by the next run.

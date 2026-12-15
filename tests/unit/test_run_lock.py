@@ -101,6 +101,8 @@ def test_a_lost_session_on_release_is_not_an_error():
 def test_abandoned_running_rows_are_closed_as_failed():
     conn = FakeConn()
     assert close_abandoned_runs(conn) == 2
+    (steps,) = conn.calls("UPDATE audit.step_log")  # leftover RUNNING steps are closed too
+    assert "status = 'FAILED'" in steps and "WHERE status = 'RUNNING'" in steps
     (update,) = conn.calls("UPDATE audit.etl_run")
     assert "status = 'FAILED'" in update and "WHERE status = 'RUNNING'" in update and "Abandoned" in update
     assert conn.log[-1] == "commit"
