@@ -12,10 +12,10 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0004 | [SCD Type 2 for product and customer, Type 1 for store](0004-scd-type-2-for-product-and-customer.md) | Proposed |
 | 0005 | [Bronze tables: one per file table, all text, lineage and drift on every row](0005-bronze-table-design.md) | Proposed |
 | 0006 | [A file name already in Archive or Rejected: keep both, number the newcomer](0006-file-name-clash-in-archive-and-rejected.md) | Proposed |
+| 0007 | [One run at a time: a SQL Server application lock](0007-run-lock-with-sp-getapplock.md) | Accepted |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
-- How to prevent overlapping runs (`sp_getapplock`, lock file, or audit row)
 - Late-arriving customers: inferred member vs. re-pointing facts later
 - Where alerts come from (Python SMTP vs. Database Mail)
 - Indexing for the 0.5M-row monthly query (columnstore vs. rowstore)
