@@ -58,8 +58,10 @@ prescription", and it may be changed "if a decision note explains why".
      counted. This is the "row_number" of Task 6. The name `source_row_num` matches
      `audit.dq_error`, and avoids confusion with `ROW_NUMBER()`.
    - The primary key is `(file_id, source_row_num)`.
-4. **Drift.** Option 2(b): unknown columns go to `extra_columns` as JSON. The list of extra columns
-   is logged in `audit.file_log.schema_drift`.
+4. **Drift.** Option 2(b): unknown columns go to `extra_columns` as JSON, keyed by the column name
+   as delivered (`{"channel":"web"}`). The list of extra columns is logged in
+   `audit.file_log.schema_drift`, also as JSON (`{"sales":["channel"]}`), so `audit.v_schema_drift`
+   can list each drift column with the file it first appeared in (Task 9).
 5. **CRM.** Option 3(b): a header table plus a flattened customer table.
 
 ## Consequences
