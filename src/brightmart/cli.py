@@ -35,7 +35,11 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--source", action="append", dest="sources", help="Limit to one source folder; repeat for several"
     )
-    run.add_argument("--dry-run", action="store_true", help="List the files that would be processed and stop")
+    run.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate the files that would be processed and stop; moves nothing",
+    )
 
     # TODO(you): add commands such as `reprocess-file` and `rebuild-month` (brief, Reliability).
     return parser
@@ -57,7 +61,11 @@ def main(argv: list[str] | None = None) -> int:
             if not rows:
                 print(f"No files in {settings.landing} for {args.as_of}")
             for r in rows:
-                status = "ok" if r["name_ok"] else f"REJECT: {r['reason']}"
+                if r["ok"]:
+                    counts = ", ".join(f"{table} {n}" for table, n in r["rows"].items())
+                    status = f"ok: {counts}" + (f" (schema drift: {r['drift']})" if r["drift"] else "")
+                else:
+                    status = f"REJECT: {r['reason']}"
                 print(f"{r['source']:<15} {r['file']:<45} {status}")
             return 0
         return pipeline.run(settings, args.as_of, args.sources)
