@@ -1,0 +1,218 @@
+"""Runs (Task 14): one day, and every day in Landing in date order. CI-only fakes, no SQL Server.
+
+process_file itself is tested in test_skip_duplicates / test_bronze_load_transaction and end to end in
+tests/e2e; here it is replaced by a stub that returns the outcome a test asks for.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import date
+
+import pytest
+
+from brightmart import db, pipeline
+from brightmart.cli import main
+from brightmart.config import load_settings
+from brightmart.ingest.process import FileOutcome
+from brightmart.paths import landing_dates
+from tests.conftest import drop_file
+
+
+class FakeCursor:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, sql, *params):
+        flat = " ".join(sql.split())
+        if flat.startswith("INSERT audit.etl_run"):
+            self.conn.next_run += 1
+            self.conn.runs[self.conn.next_run] = {
+                "as_of": params[0],
+                "trigger": params[1],
+                "status": "RUNNING",
+            }
+            self._row = (self.conn.next_run,)
+        elif flat.startswith("UPDATE audit.etl_run"):
+            status, message, run_id = params
+            self.conn.runs[run_id].update(status=status, message=message)
+        return self
+
+    def fetchone(self):
+        return self._row
+
+
+class FakeConn:
+    def __init__(self):
+        self.runs: dict[int, dict] = {}
+        self.next_run = 0
+
+    def cursor(self):
+        return FakeCursor(self)
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def fake_db(env, monkeypatch):
+    """One fake database for the run; the lock is always granted; process_file is a stub."""
+    conn = FakeConn()
+    processed: list[str] = []
+    statuses: dict[str, str] = {}  # file name -> status the stub returns (default LOADED)
+
+    @contextmanager
+    def granted(_conn):
+        yield
+
+    def stub(conn_, landed, contract, run_id, archive_root, rejected_root):
+        processed.append(landed.path.name)
+        status = statuses.get(landed.path.name, "LOADED")
+        if status == "CRASH":
+            raise PermissionError("file is open in another program")
+        landed.path.unlink()  # it leaves Landing, like a move
+        return FileOutcome(
+            landed.path.name, landed.source, status, rows=10 if status == "LOADED" else 0, reason="why"
+        )
+
+    monkeypatch.setattr(db, "connect", lambda settings, database=None: conn)
+    monkeypatch.setattr(pipeline, "pipeline_lock", granted)
+    monkeypatch.setattr(pipeline, "close_abandoned_runs", lambda c: 0)
+    monkeypatch.setattr(pipeline, "process_file", stub)
+    return conn, processed, statuses
+
+
+def test_landing_dates_are_real_dates_with_files_oldest_first(data_root):
+    drop_file(data_root, "pos_sales", "20261201", "sales_20261201.csv")
+    drop_file(data_root, "returns", "20261127", "returns_history_20261127.json")
+    drop_file(data_root, "pos_sales", "20261128", "sales_20261128.csv")
+    (data_root / "Landing" / "pos_sales" / "2026" / "11" / "29").mkdir(parents=True)  # empty: nothing waits
+    (data_root / "Landing" / "pos_sales" / "2026" / "11" / "31").mkdir(parents=True)  # not a date
+    (data_root / "Landing" / "pos_sales" / "2026" / "11" / "31" / "x.csv").write_text("")
+
+    found = landing_dates(data_root / "Landing", ["pos_sales", "returns"])
+
+    assert found == [date(2026, 11, 27), date(2026, 11, 28), date(2026, 12, 1)]
+
+
+def test_one_day_is_one_run_row_and_only_that_days_files(fake_db, env):
+    conn, processed, _ = fake_db
+    drop_file(env, "pos_sales", "20261128", "sales_20261128.csv")
+    drop_file(env, "returns", "20261128", "returns_20261128.json")
+    drop_file(env, "pos_sales", "20261129", "sales_20261129.csv")  # another day: not touched
+
+    code, days = pipeline.run(load_settings(), date(2026, 11, 28), trigger="AGENT")
+
+    assert code == 0 and processed == ["sales_20261128.csv", "returns_20261128.json"]
+    assert conn.runs == {
+        1: {
+            "as_of": date(2026, 11, 28),
+            "trigger": "AGENT",
+            "status": "SUCCEEDED",
+            "message": "2 files: 2 LOADED (20 rows)",
+        }
+    }
+    assert days[0].run_id == 1
+
+
+def test_a_failed_file_does_not_stop_the_others_but_fails_the_run(fake_db, env):
+    conn, processed, statuses = fake_db
+    for name in ("customers_20261128.json", "sales_20261128.csv"):
+        drop_file(env, "crm_customers" if name.startswith("c") else "pos_sales", "20261128", name)
+    drop_file(env, "returns", "20261128", "returns_20261128.json")
+    statuses.update({"customers_20261128.json": "CRASH", "sales_20261128.csv": "FAILED"})
+
+    code, days = pipeline.run(load_settings(), date(2026, 11, 28))
+
+    assert code == pipeline.EXIT_FAILED and len(processed) == 3  # all three were tried
+    assert [f.status for f in days[0].files] == ["FAILED", "FAILED", "LOADED"]
+    message = conn.runs[1]["message"]
+    assert conn.runs[1]["status"] == "FAILED" and message.startswith("3 files: 1 LOADED (10 rows), 2 FAILED")
+    assert "crm_customers/customers_20261128.json: PermissionError: file is open" in message
+
+
+def test_rejected_and_skipped_files_are_a_successful_run(fake_db, env):
+    conn, _, statuses = fake_db
+    drop_file(env, "pos_sales", "20261128", "sales_20261128.csv")
+    drop_file(env, "pos_sales", "20261128", "sales-final.csv")
+    drop_file(env, "returns", "20261128", "returns_20261128.json")
+    statuses.update({"sales-final.csv": "REJECTED", "returns_20261128.json": "SKIPPED_DUPLICATE"})
+
+    code, _ = pipeline.run(load_settings(), date(2026, 11, 28))
+
+    assert code == 0 and conn.runs[1]["status"] == "SUCCEEDED"
+    assert conn.runs[1]["message"] == "3 files: 1 LOADED (10 rows), 1 SKIPPED_DUPLICATE, 1 REJECTED"
+
+
+def test_a_day_with_no_files_is_still_recorded(fake_db):
+    conn, _, _ = fake_db
+    code, _ = pipeline.run(load_settings(), date(2026, 12, 25))
+    assert code == 0 and conn.runs[1]["message"] == "No files in Landing for this date"
+
+
+def test_run_all_replays_days_oldest_first_one_run_row_each(fake_db, env):
+    conn, processed, _ = fake_db
+    drop_file(env, "pos_sales", "20261129", "sales_20261129.csv")
+    drop_file(env, "pos_sales", "20261127", "sales_history_20231129_20261127.csv")
+    drop_file(env, "returns", "20261128", "returns_20261128.json")
+
+    code, days = pipeline.run_all(load_settings())
+
+    assert code == 0 and [d.as_of.day for d in days] == [27, 28, 29]
+    assert processed == ["sales_history_20231129_20261127.csv", "returns_20261128.json", "sales_20261129.csv"]
+    assert [r["as_of"].day for r in conn.runs.values()] == [27, 28, 29]
+
+
+def test_run_all_stops_at_the_first_failed_day(fake_db, env):
+    _, processed, statuses = fake_db
+    for day in ("20261127", "20261128", "20261129"):
+        drop_file(env, "pos_sales", day, f"sales_{day}.csv")
+    statuses["sales_20261128.csv"] = "FAILED"
+
+    code, days = pipeline.run_all(load_settings())
+
+    assert code == 1 and [d.status for d in days] == ["SUCCEEDED", "FAILED"]
+    assert "sales_20261129.csv" not in processed  # waits for the 28th to be fixed
+
+
+def test_run_all_until_and_source(fake_db, env):
+    _, processed, _ = fake_db
+    drop_file(env, "pos_sales", "20261127", "sales_20261127.csv")
+    drop_file(env, "returns", "20261127", "returns_20261127.json")
+    drop_file(env, "pos_sales", "20261130", "sales_20261130.csv")
+
+    pipeline.run_all(load_settings(), sources=["pos_sales"], until=date(2026, 11, 29))
+
+    assert processed == ["sales_20261127.csv"]
+
+
+def test_cli_prints_the_run_and_returns_its_code(fake_db, env, capsys):
+    drop_file(env, "pos_sales", "20261128", "sales_20261128.csv")
+
+    assert main(["run", "--as-of", "2026-11-28"]) == 0
+
+    out = capsys.readouterr().out
+    assert "== 2026-11-28  run 1  SUCCEEDED: 1 file: 1 LOADED (10 rows)" in out
+    assert "LOADED            pos_sales       sales_20261128.csv" in out
+
+
+def test_cli_run_all_dry_run_lists_each_day_and_touches_nothing(env, capsys):
+    a = drop_file(env, "pos_sales", "20261128", "sales_20261128.csv", "x")
+    b = drop_file(env, "pos_sales", "20261127", "sales-final.csv", "x")
+
+    assert main(["run-all", "--dry-run"]) == 0
+
+    out = capsys.readouterr().out
+    assert out.index("== 2026-11-27") < out.index("sales-final.csv") < out.index("== 2026-11-28")
+    assert a.exists() and b.exists()
+
+
+def test_an_unknown_source_is_refused_before_anything_runs(env, capsys):
+    assert main(["run", "--as-of", "2026-11-28", "--source", "pos_sale"]) == pipeline.EXIT_CONFIG
+    assert "Unknown source ['pos_sale']" in capsys.readouterr().err

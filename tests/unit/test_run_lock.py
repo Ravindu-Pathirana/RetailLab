@@ -115,7 +115,7 @@ def test_run_exits_with_code_3_and_opens_no_work_connection_when_locked(env, mon
 
     monkeypatch.setattr(db, "connect", fake_connect)
 
-    code = pipeline.run(load_settings(), date(2026, 11, 28))
+    code, days = pipeline.run(load_settings(), date(2026, 11, 28))
 
-    assert code == pipeline.EXIT_ALREADY_RUNNING == 3
+    assert code == pipeline.EXIT_ALREADY_RUNNING == 3 and days == []
     assert len(opened) == 1 and opened[0].closed  # only the lock connection, and it was closed

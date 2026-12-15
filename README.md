@@ -3,8 +3,8 @@
 Files dropped in a landing folder are validated, loaded once into SQL Server, cleaned through
 bronze, silver and gold layers, and served to a Power BI report every morning by 07:00.
 
-> Status: **starter scaffold.** Folder layout, settings, file contracts, audit and bronze DDL,
-> and a CLI with `--dry-run` work. Loading, silver, gold, alerts and the generator are stubs
+> Status: **ingestion to bronze works** (validate, load once, skip re-sent files, archive or reject,
+> one run at a time, audit rows per run and file). Silver, gold, alerts and the generator are stubs
 > marked `TODO(you)`.
 
 ```text
@@ -66,11 +66,17 @@ If `Activate.ps1` is blocked, run `Set-ExecutionPolicy -Scope CurrentUser Remote
 ## Running the pipeline
 
 ```powershell
-python -m brightmart run --as-of 2026-11-27            # Day 0: initial load
-python -m brightmart run --as-of 2026-11-28            # then one day at a time
+python -m brightmart run-all                           # every date in Landing, oldest first (Day 0 first)
+python -m brightmart run-all --dry-run                 # which days and files it would take, change nothing
+python -m brightmart run-all --until 2026-11-30        # replay up to a date
+python -m brightmart run --as-of 2026-11-27            # one business date only (Day 0: initial load)
 python -m brightmart run --as-of 2026-11-28 --source pos_sales
-python -m brightmart run --as-of 2026-11-28 --dry-run  # list files, change nothing
+python -m brightmart run --as-of 2026-11-28 --dry-run  # list and validate files, change nothing
 ```
+
+Each date is one row in `audit.etl_run` (SUCCEEDED, or FAILED if a file failed to load; that file
+stays in Landing for the next run). `run-all` stops at the first failed day so that later days never
+land before it. Exit codes: 0 ok, 1 failed, 2 settings or arguments wrong, 3 another run is active.
 
 The SQL Server Agent job runs `scripts\run_pipeline.ps1` at 06:15 (see `scripts\create_agent_job.sql`).
 

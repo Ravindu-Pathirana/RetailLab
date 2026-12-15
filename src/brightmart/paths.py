@@ -48,3 +48,24 @@ def find_landed_files(landing_root: Path, as_of: date, sources: list[str]) -> li
 def target_path(zone_root: Path, landed: LandedFile) -> Path:
     """Where a landed file goes in Archive or Rejected (same sub-path)."""
     return zone_root / landed.relative_path
+
+
+def landing_dates(landing_root: Path, sources: list[str]) -> list[date]:
+    """Every business date that has at least one file waiting in Landing, oldest first.
+
+    Looks for {source}\\{yyyy}\\{mm}\\{dd} folders; a folder whose name is not a real date
+    (e.g. 2026\\11\\31 or 'old') is not a landing date and is ignored.
+    """
+    dates: set[date] = set()
+    for source in sources:
+        for day in (landing_root / source).glob("*/*/*"):
+            if not day.is_dir() or not any(p.is_file() for p in day.iterdir()):
+                continue
+            yyyy, mm, dd = day.parent.parent.name, day.parent.name, day.name
+            if not (len(yyyy) == 4 and len(mm) == 2 and len(dd) == 2):
+                continue
+            try:
+                dates.add(date(int(yyyy), int(mm), int(dd)))
+            except ValueError:
+                continue
+    return sorted(dates)
