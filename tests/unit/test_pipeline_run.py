@@ -14,7 +14,7 @@ import pytest
 from brightmart import db, pipeline
 from brightmart.cli import main
 from brightmart.config import load_settings
-from brightmart.ingest.process import FileOutcome
+from brightmart.ingest.process import FileOutcome, LoadedFile
 from brightmart.paths import landing_dates
 from tests.conftest import drop_file
 
@@ -36,6 +36,13 @@ class FakeCursor:
         elif flat.startswith("UPDATE audit.etl_run"):
             status, message, run_id = params
             self.conn.runs[run_id].update(status=status, message=message)
+        elif flat.startswith("INSERT audit.step_log"):
+            run_id, name, source = params
+            self.conn.steps.append({"run_id": run_id, "step": name, "source": source, "status": "RUNNING"})
+            self._row = (len(self.conn.steps),)
+        elif flat.startswith("UPDATE audit.step_log"):
+            status, rows, error, file_id, step_id = params
+            self.conn.steps[step_id - 1].update(status=status, rows=rows, error=error, file_id=file_id)
         return self
 
     def fetchone(self):
@@ -45,6 +52,7 @@ class FakeCursor:
 class FakeConn:
     def __init__(self):
         self.runs: dict[int, dict] = {}
+        self.steps: list[dict] = []  # step_id = position + 1
         self.next_run = 0
 
     def cursor(self):
@@ -78,7 +86,13 @@ def fake_db(env, monkeypatch):
             raise PermissionError("file is open in another program")
         landed.path.unlink()  # it leaves Landing, like a move
         return FileOutcome(
-            landed.path.name, landed.source, status, rows=10 if status == "LOADED" else 0, reason="why"
+            landed.path.name,
+            landed.source,
+            status,
+            file_id=100 + len(processed),
+            rows=10 if status == "LOADED" else 0,
+            reason="why",
+            duplicate_of=LoadedFile(7, "first.json", "x") if status == "SKIPPED_DUPLICATE" else None,
         )
 
     monkeypatch.setattr(db, "connect", lambda settings, database=None: conn)
@@ -216,3 +230,39 @@ def test_cli_run_all_dry_run_lists_each_day_and_touches_nothing(env, capsys):
 def test_an_unknown_source_is_refused_before_anything_runs(env, capsys):
     assert main(["run", "--as-of", "2026-11-28", "--source", "pos_sale"]) == pipeline.EXIT_CONFIG
     assert "Unknown source ['pos_sale']" in capsys.readouterr().err
+
+
+# --- audit.step_log (Task 65) -------------------------------------------------------------------------
+
+
+def test_every_step_of_a_day_is_recorded_with_rows_and_errors(fake_db, env):
+    conn, _, statuses = fake_db
+    drop_file(env, "crm_customers", "20261128", "customers_20261128.json")
+    drop_file(env, "pos_sales", "20261128", "sales_20261128.csv")
+    drop_file(env, "pos_sales", "20261128", "sales-final.csv")
+    drop_file(env, "returns", "20261128", "returns_20261128.json")
+    statuses.update(
+        {
+            "customers_20261128.json": "CRASH",
+            "sales-final.csv": "REJECTED",
+            "returns_20261128.json": "SKIPPED_DUPLICATE",
+        }
+    )
+
+    pipeline.run(load_settings(), date(2026, 11, 28))
+
+    got = [(s["step"], s["source"], s["status"], s["rows"], s["file_id"], s["error"]) for s in conn.steps]
+    assert got == [
+        ("discover", None, "SUCCEEDED", 4, None, None),
+        ("bronze", "crm_customers", "FAILED", 0, None, "PermissionError: file is open in another program"),
+        ("bronze", "pos_sales", "SKIPPED", 0, 102, "Rejected: why"),
+        ("bronze", "pos_sales", "SUCCEEDED", 10, 103, None),
+        ("bronze", "returns", "SKIPPED", 0, 104, "Same content as file_id 7 (first.json), already loaded"),
+    ]
+    assert {s["run_id"] for s in conn.steps} == {1}
+
+
+def test_a_day_with_no_files_still_records_its_discover_step(fake_db):
+    conn, _, _ = fake_db
+    pipeline.run(load_settings(), date(2026, 12, 25))
+    assert [(s["step"], s["status"], s["rows"]) for s in conn.steps] == [("discover", "SUCCEEDED", 0)]

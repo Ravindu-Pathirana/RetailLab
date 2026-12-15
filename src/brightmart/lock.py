@@ -80,13 +80,19 @@ def pipeline_lock(conn, resource: str = LOCK_RESOURCE):
 
 
 def close_abandoned_runs(conn) -> int:
-    """Mark RUNNING audit.etl_run rows FAILED: call only while holding the pipeline lock.
+    """Mark RUNNING audit.etl_run and step_log rows FAILED: call only while holding the pipeline lock.
 
     Holding the lock proves no other run is active, so a RUNNING row is a run whose process was
     killed or lost SQL Server before it could finish. The files it finished stay loaded and the one it
     was loading was rolled back (ADR 0003); this only closes its audit row. Returns the rows closed.
     """
     cursor = conn.cursor()
+    cursor.execute(
+        """UPDATE audit.step_log
+           SET status = 'FAILED', finished_at = SYSDATETIME(),
+               error_message = N'Abandoned: the process ended before the step finished (closed by next run)'
+           WHERE status = 'RUNNING'"""
+    )
     cursor.execute(
         """UPDATE audit.etl_run
            SET status = 'FAILED', finished_at = SYSDATETIME(),

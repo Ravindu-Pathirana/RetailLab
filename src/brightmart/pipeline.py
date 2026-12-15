@@ -3,12 +3,12 @@
 Every run holds the pipeline lock (lock.py, Task 13): a second run started meanwhile exits at once
 with EXIT_ALREADY_RUNNING and changes nothing.
 
-One day (Task 14), recorded as one audit.etl_run row:
-  1. discover the files in Landing for --as-of (only that day's folders)
-  2. per file, process_file (ingest/process.py): skip if already loaded, else validate ->
-     reject (Rejected) or load bronze in one transaction -> Archive. A file that fails never stops
-     the other files.
-  3. silver, gold, data quality and alerts: later milestones (M2-M5), called here once built.
+One day (Task 14), recorded as one audit.etl_run row, each step as an audit.step_log row (Task 65):
+  1. discover   the files in Landing for --as-of (only that day's folders); rows = files found
+  2. bronze     one step per file, process_file (ingest/process.py): skip if already loaded, else
+                validate -> reject (Rejected) or load bronze in one transaction -> Archive. A file
+                that fails never stops the other files.
+  3. silver, gold, data quality and alerts: later milestones (M2-M5), each its own step.
 The etl_run row ends SUCCEEDED, or FAILED when a file failed to load (it stays in Landing for the
 next run). A REJECTED or SKIPPED file is the pipeline working as designed, not a failed run.
 
@@ -24,6 +24,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 
+from brightmart import audit
 from brightmart.config import Settings
 from brightmart.contracts import load_contracts
 from brightmart.ingest.process import FileOutcome, process_file
@@ -40,7 +41,7 @@ EXIT_CONFIG = 2  # settings missing or wrong, or an unknown --source
 EXIT_ALREADY_RUNNING = 3  # another run holds the lock; nothing was changed
 
 TRIGGERS = ("MANUAL", "AGENT", "TEST")  # audit.etl_run.trigger_type
-MESSAGE_MAX = 4000  # audit.etl_run.message is nvarchar(4000)
+MESSAGE_MAX = audit.MESSAGE_MAX  # audit.etl_run.message is nvarchar(4000)
 
 
 class UnknownSourceError(ValueError):
@@ -149,13 +150,16 @@ def _locked(settings, dates, sources, trigger, until=None) -> tuple[int, list[Da
 
 
 def run_day(conn, settings: Settings, as_of: date, sources: list[str], trigger: str) -> DayResult:
-    """One business date, recorded as one audit.etl_run row. Call only while holding the lock."""
+    """One business date: one audit.etl_run row, one audit.step_log row per step. Hold the lock."""
     contracts = load_contracts()
     result = DayResult(as_of=as_of)
-    result.run_id = _start_run(conn, as_of, trigger)
+    result.run_id = audit.start_run(conn, as_of, trigger)
     log.info("Run %s for %s started (%s)", result.run_id, as_of, trigger)
     try:
-        for landed in find_landed_files(settings.landing, as_of, sources):
+        with audit.step(conn, result.run_id, "discover") as discover:
+            landed_files = find_landed_files(settings.landing, as_of, sources)
+            discover.rows = len(landed_files)
+        for landed in landed_files:
             result.files.append(_process_one(conn, landed, contracts, result.run_id, settings))
         failed = [f for f in result.files if f.status == "FAILED"]
         result.status = "FAILED" if failed else "SUCCEEDED"
@@ -163,15 +167,22 @@ def run_day(conn, settings: Settings, as_of: date, sources: list[str], trigger: 
     except Exception as e:  # the run itself broke (e.g. SQL Server gone): record it if we still can
         result.status, result.message = "FAILED", f"Run stopped: {type(e).__name__}: {e}"
         log.exception("Run %s for %s stopped", result.run_id, as_of)
-    _finish_run(conn, result)
+    try:
+        audit.finish_run(conn, result.run_id, result.status, result.message)
+    except Exception:  # SQL Server is gone: the next run closes this row as abandoned (lock.py)
+        log.exception("Could not record the end of run %s", result.run_id)
     log.info("Run %s for %s %s: %s", result.run_id, as_of, result.status, result.message)
     return result
 
 
 def _process_one(conn, landed: LandedFile, contracts, run_id: int, settings: Settings) -> FileOutcome:
-    """process_file; an unexpected error in one file (e.g. a file open in Excel) never stops the rest."""
+    """The bronze step for one file, recorded in audit.step_log.
+
+    An unexpected error in one file (e.g. a file open in Excel) is recorded and never stops the rest.
+    """
+    step_id = audit.start_step(conn, run_id, "bronze", landed.source)
     try:
-        return process_file(
+        outcome = process_file(
             conn, landed, contracts[landed.source], run_id, settings.archive, settings.rejected
         )
     except Exception as e:
@@ -180,12 +191,35 @@ def _process_one(conn, landed: LandedFile, contracts, run_id: int, settings: Set
         except Exception:
             pass
         log.exception("Unexpected error on %s/%s; it stays in Landing", landed.source, landed.path.name)
-        return FileOutcome(
+        outcome = FileOutcome(
             file_name=landed.path.name,
             source=landed.source,
             status="FAILED",
             reason=f"{type(e).__name__}: {e}",
         )
+    status, rows, error = file_step(outcome)
+    audit.finish_step(conn, step_id, status, rows, error, outcome.file_id)
+    return outcome
+
+
+def file_step(outcome: FileOutcome) -> tuple[str, int, str | None]:
+    """(step status, rows affected, error text) of a file's bronze step, from its outcome.
+
+    LOADED -> SUCCEEDED with its rows. A duplicate or a rejected file -> SKIPPED: nothing to load,
+    by design (ADR 0008), with the reason. FAILED -> FAILED with the reason.
+    """
+    if outcome.status == "LOADED":
+        return "SUCCEEDED", outcome.rows, None
+    if outcome.status == "SKIPPED_DUPLICATE":
+        earlier = outcome.duplicate_of
+        return (
+            "SKIPPED",
+            0,
+            f"Same content as file_id {earlier.file_id} ({earlier.file_name}), already loaded",
+        )
+    if outcome.status == "REJECTED":
+        return "SKIPPED", 0, f"Rejected: {outcome.reason}"
+    return "FAILED", 0, outcome.reason
 
 
 def summarize(files: list[FileOutcome]) -> str:
@@ -203,30 +237,3 @@ def summarize(files: list[FileOutcome]) -> str:
         if f.status == "FAILED":
             text += f"; FAILED {f.source}/{f.file_name}: {f.reason}"
     return text[:MESSAGE_MAX]
-
-
-def _start_run(conn, as_of: date, trigger: str) -> int:
-    """Insert the run's audit.etl_run row (RUNNING; host_name defaults to the client's HOST_NAME())."""
-    cursor = conn.cursor()
-    run_id = cursor.execute(
-        """INSERT audit.etl_run (as_of_date, trigger_type, status)
-           OUTPUT inserted.run_id
-           VALUES (?, ?, 'RUNNING')""",
-        as_of, trigger,
-    ).fetchone()[0]  # fmt: skip
-    conn.commit()
-    return int(run_id)
-
-
-def _finish_run(conn, result: DayResult) -> None:
-    try:
-        conn.rollback()  # nothing of a broken file may ride along with the run's status
-        conn.cursor().execute(
-            "UPDATE audit.etl_run SET status = ?, finished_at = SYSDATETIME(), message = ? WHERE run_id = ?",
-            result.status,
-            result.message,
-            result.run_id,
-        )
-        conn.commit()
-    except Exception:  # SQL Server is gone: the next run closes this row as abandoned (lock.py)
-        log.exception("Could not record the end of run %s", result.run_id)

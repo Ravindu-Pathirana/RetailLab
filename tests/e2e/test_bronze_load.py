@@ -53,6 +53,7 @@ def db(env):
     conn.rollback()
     for table in BRONZE:
         cur.execute(f"DELETE bronze.{table} WHERE run_id = ?", run_id)
+    cur.execute("DELETE audit.step_log WHERE run_id = ?", run_id)
     cur.execute("DELETE audit.file_log WHERE run_id = ?", run_id)
     cur.execute("DELETE audit.etl_run WHERE run_id = ?", run_id)
     conn.commit()

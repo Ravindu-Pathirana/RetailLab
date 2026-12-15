@@ -40,14 +40,20 @@ def test_db(env, monkeypatch):
     conn = connect(settings, settings.test_sql_database)
     run_ids: list[int] = []
     yield conn, run_ids
-    cur = conn.cursor()
-    for run_id in run_ids:
-        for table in BRONZE:
-            cur.execute(f"DELETE bronze.{table} WHERE run_id = ?", run_id)
-        cur.execute("DELETE audit.file_log WHERE run_id = ?", run_id)
-        cur.execute("DELETE audit.etl_run WHERE run_id = ?", run_id)
-    conn.commit()
-    conn.close()
+    try:
+        cur = conn.cursor()
+        for run_id in reversed(run_ids):  # newest first: a re-sent file points at an older run's file
+            for table in BRONZE:
+                cur.execute(f"DELETE bronze.{table} WHERE run_id = ?", run_id)
+            cur.execute("DELETE audit.step_log WHERE run_id = ?", run_id)
+            cur.execute("DELETE audit.file_log WHERE run_id = ?", run_id)
+            cur.execute("DELETE audit.etl_run WHERE run_id = ?", run_id)
+        conn.commit()
+    except Exception:
+        conn.rollback()  # never leave a transaction open: it would block the next test
+        raise
+    finally:
+        conn.close()
 
 
 def test_run_all_loads_each_day_in_order_and_a_rerun_changes_nothing(test_db, env):
