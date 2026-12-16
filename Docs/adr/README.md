@@ -15,6 +15,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0007 | [One run at a time: a SQL Server application lock](0007-run-lock-with-sp-getapplock.md) | Accepted |
 | 0008 | [A run is one business date; a replay goes oldest first and stops at a failed day](0008-run-per-day-and-replay-order.md) | Accepted |
 | 0009 | [Silver tables: current state, business key as primary key, rules as constraints](0009-silver-table-design.md) | Proposed |
+| 0010 | [Cleaning rules: inline functions, a standard-value table, and one clean view per bronze table](0010-cleaning-rules.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
