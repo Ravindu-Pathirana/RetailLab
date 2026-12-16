@@ -11,7 +11,7 @@ Run in file-name order to rebuild `RetailDW` on an empty server:
 | `00_setup` | Database and schemas |
 | `audit` | `etl_run`, `file_log`, `step_log`, `dq_error`, `dq_score`, `watermark`, `reconciliation` (`010`); views `v_run_summary`, `v_run_log`, `v_schema_drift` (`020`) |
 | `bronze` | One table per source, every column NVARCHAR, exactly as delivered (`100`); view `audit.v_bronze_row_counts` (`110`) |
-| `silver` | Typed, standardized, de-duplicated tables + load procedures |
+| `silver` | One table per business entity, primary key = business key, typed, standard codes enforced by CHECK constraints, lineage + `row_hash` on every row (`200`, ADR 0009); load procedures (`210`, TODO) |
 | `gold` | Star schema: dimensions (SCD2 for product/customer), facts, views for Power BI |
 
 Rules of thumb:
