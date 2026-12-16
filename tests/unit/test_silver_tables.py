@@ -23,6 +23,8 @@ SILVER_TABLE = {
     ("pos_sales", "sales"): "silver.sales_line",
     ("returns", "returns"): "silver.return_line",
 }
+# Lookup tables in sql/silver that hold no source data (Task 17: accepted spellings -> standard value).
+REFERENCE_TABLES = {"silver.standard_value"}
 LINEAGE = ["landing_date", "file_id", "source_row_num", "run_id", "row_hash", "created_at", "updated_at"]
 
 
@@ -47,7 +49,7 @@ def _silver_tables() -> dict[str, dict]:
     return tables
 
 
-TABLES = _silver_tables()
+TABLES = {name: t for name, t in _silver_tables().items() if name not in REFERENCE_TABLES}
 KEYED = [(c.source, t) for c in CONTRACTS.values() for t in c.business_key]
 
 
