@@ -5,7 +5,7 @@
   audit.etl_run   one row per business date run    start_run / finish_run (here)
   audit.step_log  one row per step of a run        start_step / finish_step / step (here)
   audit.file_log  one row per file that arrived    ingest/process.py and bronze_loader.py
-  audit.dq_error  one row per rejected data row    silver procedures (M2)
+  audit.dq_error  one row per rule a row breaks    silver.usp_log_row_rules (sql/silver/209)
 
 A step row is written (RUNNING) and committed when the step starts, and closed when it ends, each in
 its own short transaction. So a step that crashes, or a process that is killed, still leaves a row:

@@ -107,3 +107,33 @@ LEFT JOIN (
     GROUP BY run_id
 ) AS s ON s.run_id = r.run_id;
 GO
+
+-- Row-level data-quality findings in readable form (Task 21, requirement 3.2): one row per rule a bronze row
+-- broke, with the rule's description and the source file. Power BI's pipeline page counts rejected rows by
+-- rule from it (7.4). A row that breaks two rules is listed twice: count rows with
+-- COUNT(DISTINCT CONCAT(file_id, '|', table_name, '|', source_row_num)), or use is_first_rule_of_row = 1.
+CREATE OR ALTER VIEW audit.v_dq_error
+AS
+SELECT e.dq_error_id,
+       e.run_id,
+       f.source_name,
+       f.landing_date,
+       e.file_id,
+       f.file_name,
+       f.relative_path,                                  -- under Archive\ once the file is loaded
+       e.table_name,                                     -- bronze.<table_name> holds the whole row
+       e.source_row_num,
+       e.severity,
+       e.rule_code,
+       r.description                                     AS rule_description,
+       e.column_name,
+       e.bad_value,
+       CONVERT(bit, CASE WHEN ROW_NUMBER() OVER (PARTITION BY e.file_id, e.table_name, e.source_row_num,
+                                                              e.severity
+                                                 ORDER BY e.dq_error_id) = 1
+                         THEN 1 ELSE 0 END)              AS is_first_rule_of_row,
+       e.logged_at
+FROM audit.dq_error AS e
+JOIN audit.file_log AS f ON f.file_id = e.file_id
+JOIN audit.dq_rule AS r ON r.rule_code = e.rule_code;
+GO

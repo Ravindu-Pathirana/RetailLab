@@ -1,8 +1,9 @@
-"""Reject and warning rules on the whole real dataset (Tasks 19 and 20, ADR 0012 and 0013).
+"""Reject and warning rules on the whole real dataset, logged to audit.dq_error (Tasks 19-21, ADR 0012-0014).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file is checked day by day in the
-silver load order, its rows with no reject going into silver (a stand-in loader, conftest.load_day_by_day)
-so that later files are checked against them. About 30 s; skipped without a dataset.
+silver load order: silver.usp_log_row_rules writes its findings to audit.dq_error, and its rows with no
+REJECT there go into silver (a stand-in loader, conftest.load_day_by_day), so later files are checked
+against them. About 30 s; skipped without a dataset.
 
 Run locally: pytest -m e2e tests/e2e/test_row_rules_real_data.py
 """
@@ -42,6 +43,13 @@ REAL_DATA_WARNINGS = {
     "CUSTOMER_CITY_MISSING": 61,  # "city": null in 61 customer records, none of them rejected
 }
 
+# Distinct rows: rejected rows (with at least one REJECT) and warned rows (loaded, with a WARN). 2,048 rejects
+# but 2,038 rows: 10 rows break two rules. 3 sales rows (an invalid date and quantity -1 twice; an empty date
+# and an empty quantity once) and the 7 returns dated "yesterday" (RTyyyymmdd9003), which also exceed what
+# was sold because the return just before them in the same file (RTyyyymmdd9002, 6-7 units) counts in the
+# running total of that sale line.
+REAL_DATA_ROWS = {"rejected": 2038, "warned": 61}
+
 
 @needs_dataset
 def test_real_data_rejects_and_warnings(test_db, env):
@@ -52,9 +60,22 @@ def test_real_data_rejects_and_warnings(test_db, env):
     assert code == 0
     cur = conn.cursor()
     try:
-        rejects, warnings, _ = load_day_by_day(cur, run_ids)
+        findings, rows, _ = load_day_by_day(cur, run_ids)
+        runs = ", ".join(str(r) for r in run_ids)
+        distinct = cur.execute(
+            "SELECT severity, COUNT(*) FROM (SELECT DISTINCT severity, file_id, table_name, source_row_num "
+            f"FROM audit.dq_error WHERE run_id IN ({runs})) AS r GROUP BY severity"
+        ).fetchall()
+        unreadable = cur.execute(
+            "SELECT COUNT(*) FROM audit.v_dq_error "
+            f"WHERE run_id IN ({runs}) AND (file_name IS NULL OR rule_description IS NULL)"
+        ).fetchone()[0]
     finally:
-        conn.rollback()  # the silver rows were only needed for the orphan checks
+        conn.rollback()  # the silver and dq_error rows were only needed for this check
 
-    assert dict(rejects) == REAL_DATA_REJECTS
-    assert dict(warnings) == REAL_DATA_WARNINGS
+    assert {rule: n for (severity, rule), n in findings.items() if severity == "REJECT"} == REAL_DATA_REJECTS
+    assert {rule: n for (severity, rule), n in findings.items() if severity == "WARN"} == REAL_DATA_WARNINGS
+    # rows, not rules: a row that breaks two rules is one rejected row
+    assert dict(rows) == REAL_DATA_ROWS
+    assert {severity: n for severity, n in distinct} == {"REJECT": rows["rejected"], "WARN": rows["warned"]}
+    assert unreadable == 0
