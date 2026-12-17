@@ -47,8 +47,8 @@ caught *before* the insert, with a reason, for `audit.dq_error` (Task 21) and fo
    twice: to write `audit.dq_error`, and to load only the rows with no reject. Any query can use it to
    show why a row was rejected. Each rule is one line of a `VALUES` table (code, column, raw value,
    broken?), so the rules read like a list, and adding a rule is one line.
-2. **`audit.dq_rule` catalogue** (2b): 69 rules, each with its source, the bronze column it looks at, a
-   severity and a plain-English description, for the Power BI pipeline page ("rejects by rule", 7.4).
+2. **`audit.dq_rule` catalogue** (2b): 68 reject rules (69 until ADR 0013 made `STORE_CITY_MISSING` a
+   warning), each with its source, the bronze column it looks at, a severity and a plain-English description, for the Power BI pipeline page ("rejects by rule", 7.4).
    A unit test keeps the catalogue and the functions in step.
 3. **Every rule a row breaks is reported** (3b), each with the raw value as delivered. The row is
    rejected if it breaks at least one REJECT rule.
@@ -69,8 +69,8 @@ caught *before* the insert, with a reason, for `audit.dq_error` (Task 21) and fo
 6. **What is kept, by design:**
    - an empty `customer_id` (walk-in);
    - a `customer_id` the CRM hasn't sent (no customer orphan rule; gold links it later);
-   - a missing customer city (a warning, Task 20);
-   - a missing return reason.
+   - a missing city, of a customer or a store (a warning, ADR 0013);
+   - a missing return reason (a warning, ADR 0013).
 7. **Returns are checked together** (5b): returns already in silver for the same sale line (other
    return ids) plus this file's returns of that line up to this row may not exceed the quantity sold. A
    correction of a return (same `return_id`) replaces the old quantity instead of adding to it. In the
