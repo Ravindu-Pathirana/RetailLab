@@ -7,7 +7,7 @@
 --
 -- A row with at least one reject is not loaded; every other row of the file still is (brief 3.1: "handled
 -- without failing the whole load"). Writing these rows to audit.dq_error is Task 21; warnings that let the
--- row load (missing city) are Task 20.
+-- row load (missing city, missing return reason) are in 208_warning_rules.sql (Task 20).
 --
 -- How every function works: the clean view (205) gives the cleaned value, bronze gives the raw value. A
 -- required value is MISSING when the raw value is empty, INVALID or UNKNOWN when something was sent but the
@@ -29,7 +29,6 @@ USING (VALUES
     ('STORE_CODE_INVALID',        'store_master', 'store_code',  'REJECT', N'Store code is longer than 20 characters'),
     ('STORE_NAME_MISSING',        'store_master', 'store_name',  'REJECT', N'Store name is empty'),
     ('STORE_NAME_INVALID',        'store_master', 'store_name',  'REJECT', N'Store name is longer than 200 characters'),
-    ('STORE_CITY_MISSING',        'store_master', 'city',        'REJECT', N'Store city is empty'),
     ('STORE_STATE_MISSING',       'store_master', 'state',       'REJECT', N'Store state is empty'),
     ('STORE_STATE_INVALID',       'store_master', 'state',       'REJECT', N'Store state is not two letters'),
     ('STORE_REGION_MISSING',      'store_master', 'region',      'REJECT', N'Store region is empty'),
@@ -126,7 +125,7 @@ RETURN
         ('STORE_CODE_INVALID',      'store_code', b.store_code, IIF(LEN(v.store_code) > 20, 1, 0)),
         ('STORE_NAME_MISSING',      'store_name', b.store_name, IIF(v.store_name IS NULL, 1, 0)),
         ('STORE_NAME_INVALID',      'store_name', b.store_name, IIF(LEN(v.store_name) > 200, 1, 0)),
-        ('STORE_CITY_MISSING',      'city',       b.city,       IIF(v.city IS NULL, 1, 0)),
+        -- a missing city is a warning, not a reject: 208_warning_rules.sql
         ('STORE_STATE_MISSING',     'state',      b.state,      IIF(v.state IS NULL, 1, 0)),
         ('STORE_STATE_INVALID',     'state',      b.state,
             IIF(v.state IS NOT NULL AND v.state COLLATE Latin1_General_100_BIN2 NOT LIKE '[A-Z][A-Z]', 1, 0)),
@@ -188,7 +187,7 @@ RETURN
     WHERE v.file_id = @file_id AND r.broken = 1;
 GO
 
--- A missing city is not here on purpose: it is a warning, the customer still loads (Task 20).
+-- A missing city is not here on purpose: it is a warning, the customer still loads (208_warning_rules.sql).
 CREATE OR ALTER FUNCTION silver.fn_reject_crm_customer (@file_id int)
 RETURNS TABLE
 AS

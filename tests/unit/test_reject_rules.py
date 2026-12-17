@@ -24,9 +24,9 @@ BRONZE = {
 }
 
 
-def _catalogue() -> dict[str, tuple[str, str, str]]:
-    """{rule_code: (source_name, column_name, severity)} from the MERGE seed."""
-    seed = re.search(r"USING\s*\(VALUES(.*?)\)\s*AS\s+source", SQL, re.S).group(1)
+def catalogue(sql: str) -> dict[str, tuple[str, str, str]]:
+    """{rule_code: (source_name, column_name, severity)} from a script's MERGE seed of audit.dq_rule."""
+    seed = re.search(r"USING\s*\(VALUES(.*?)\)\s*AS\s+source", sql, re.S).group(1)
     rules = {}
     for code, source, column, severity in re.findall(
         r"\('(\w+)',\s*'(\w+)',\s*'(\w+)',\s*'(\w+)',\s*N'", seed
@@ -36,18 +36,18 @@ def _catalogue() -> dict[str, tuple[str, str, str]]:
     return rules
 
 
-def _functions() -> dict[str, str]:
-    """{bronze table: function body} for every silver.fn_reject_<bronze table>."""
+def functions(sql: str, kind: str) -> dict[str, str]:
+    """{bronze table: function body} for every silver.fn_<kind>_<bronze table> of a script."""
     return dict(
-        re.findall(r"CREATE OR ALTER FUNCTION silver\.fn_reject_(\w+) \(@file_id int\)(.*?)\nGO", SQL, re.S)
+        re.findall(rf"CREATE OR ALTER FUNCTION silver\.fn_{kind}_(\w+) \(@file_id int\)(.*?)\nGO", sql, re.S)
     )
 
 
-CATALOGUE = _catalogue()
-FUNCTIONS = _functions()
+CATALOGUE = catalogue(SQL)
+FUNCTIONS = functions(SQL, "reject")
 
 
-def _used(body: str) -> list[tuple[str, str]]:
+def used(body: str) -> list[tuple[str, str]]:
     """(rule_code, column_name) of every rule line in a function's VALUES table."""
     return re.findall(r"\('([A-Z_]+)',\s*'(\w+)',\s*b\.\w+", body)
 
@@ -60,7 +60,7 @@ def test_one_function_per_bronze_table_with_rows():
 def test_function_rules_are_in_the_catalogue_under_its_source_and_a_real_column(bronze):
     source, table = BRONZE[bronze]
     columns = set(bronze_columns(CONTRACTS[source], table))
-    for code, column in _used(FUNCTIONS[bronze]):
+    for code, column in used(FUNCTIONS[bronze]):
         assert code in CATALOGUE, f"{code} is not in audit.dq_rule"
         assert CATALOGUE[code][:2] == (source, column), f"{code}: catalogue says {CATALOGUE[code][:2]}"
         assert column in columns, f"{code}: {column} is not a column of bronze.{bronze}"
@@ -72,8 +72,8 @@ def test_function_reads_one_file(bronze):
 
 
 def test_every_catalogue_rule_is_applied_exactly_once():
-    used = [code for body in FUNCTIONS.values() for code, _ in _used(body)]
-    assert sorted(used) == sorted(CATALOGUE)
+    applied = [code for body in FUNCTIONS.values() for code, _ in used(body)]
+    assert sorted(applied) == sorted(CATALOGUE)
 
 
 def test_rule_codes_follow_one_pattern():
@@ -81,7 +81,7 @@ def test_rule_codes_follow_one_pattern():
         assert re.fullmatch(
             r"[A-Z]+(_[A-Z]+)*_(MISSING|INVALID|UNKNOWN|ORPHAN|NOT_POSITIVE|EXCEEDS_SOLD)", code
         )
-    assert {severity for _, _, severity in CATALOGUE.values()} == {"REJECT"}  # warnings are Task 20
+    assert {severity for _, _, severity in CATALOGUE.values()} == {"REJECT"}  # warnings: 208 (Task 20)
 
 
 @pytest.mark.parametrize(
@@ -105,6 +105,8 @@ def test_the_brief_reject_rules_exist(code):
 
 
 def test_what_the_brief_keeps_is_not_rejected():
-    """Walk-in sales and late-arriving customers are kept; a missing city is only a warning."""
+    """Walk-in sales and late-arriving customers are kept; a missing city or return reason is only a
+    warning (tests/unit/test_warning_rules.py)."""
     assert not [c for c in CATALOGUE if c.startswith("SALES_CUSTOMER") and not c.endswith("_INVALID")]
-    assert not [c for c in CATALOGUE if "CITY" in c and c.startswith("CUSTOMER")]
+    assert not [c for c in CATALOGUE if "CITY" in c]
+    assert "RETURN_REASON_MISSING" not in CATALOGUE

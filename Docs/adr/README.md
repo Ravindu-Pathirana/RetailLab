@@ -18,6 +18,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0010 | [Cleaning rules: inline functions, a standard-value table, and one clean view per bronze table](0010-cleaning-rules.md) | Proposed |
 | 0011 | [Dates: exactly three formats, day first, everything else rejected](0011-date-format-rule.md) | Proposed |
 | 0012 | [Reject rules: one function per source, a rule catalogue, and orphans checked against silver](0012-reject-rules.md) | Proposed |
+| 0013 | [Warning rules: the row loads, flagged; only rows that load are warned](0013-warning-rules.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 

@@ -26,7 +26,7 @@ IF OBJECT_ID(N'silver.store') IS NULL
 CREATE TABLE silver.store (
     store_code     varchar(20)   NOT NULL,
     store_name     nvarchar(200) NOT NULL,
-    city           nvarchar(200) NOT NULL,
+    city           nvarchar(200) NULL,               -- missing city: a warning, the store still loads (Task 20)
     state          char(2)       NOT NULL,
     region         varchar(10)   NOT NULL,
     open_date      date          NOT NULL,
@@ -34,7 +34,7 @@ CREATE TABLE silver.store (
     file_id        int           NOT NULL CONSTRAINT FK_silver_store_file REFERENCES audit.file_log (file_id),
     source_row_num int           NOT NULL,
     run_id         int           NOT NULL CONSTRAINT FK_silver_store_run REFERENCES audit.etl_run (run_id),
-    row_hash       AS CAST(HASHBYTES('SHA2_256', CONCAT_WS(N'|', store_name, city, state, region,
+    row_hash       AS CAST(HASHBYTES('SHA2_256', CONCAT_WS(N'|', store_name, ISNULL(city, N'~'), state, region,
                        CONVERT(char(8), open_date, 112))) AS binary(32)) PERSISTED,
     created_at     datetime2(3)  NOT NULL CONSTRAINT DF_silver_store_created DEFAULT SYSDATETIME(),
     updated_at     datetime2(3)  NULL,
@@ -45,6 +45,18 @@ CREATE TABLE silver.store (
     CONSTRAINT CK_silver_store_region
         CHECK (region COLLATE Latin1_General_100_BIN2 IN ('North', 'South', 'East', 'West'))
 );
+GO
+
+-- Upgrade for databases built before Task 20 (ADR 0013): a missing store city became a warning, so city
+-- allows NULL and row_hash spells a missing city '~', as silver.customer does (CONCAT_WS would skip a NULL
+-- and shift the columns). row_hash is computed from city, so it is dropped and added again; nothing is lost.
+IF COLUMNPROPERTY(OBJECT_ID(N'silver.store'), N'city', 'AllowsNull') = 0
+BEGIN
+    ALTER TABLE silver.store DROP COLUMN row_hash;
+    ALTER TABLE silver.store ALTER COLUMN city nvarchar(200) NULL;
+    ALTER TABLE silver.store ADD row_hash AS CAST(HASHBYTES('SHA2_256', CONCAT_WS(N'|', store_name,
+        ISNULL(city, N'~'), state, region, CONVERT(char(8), open_date, 112))) AS binary(32)) PERSISTED;
+END
 GO
 
 IF OBJECT_ID(N'silver.category') IS NULL
@@ -177,8 +189,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_silver_sales_line_fil
 CREATE INDEX IX_silver_sales_line_file ON silver.sales_line (file_id);
 GO
 
--- One return line. reason NULL is allowed: 7 returns arrive with "reason": null (Task 17 decides
--- whether that is a warning); a reason that is given must be one of the five standard ones.
+-- One return line. reason NULL is allowed: 7 returns arrive with "reason": null (a warning, Task 20);
+-- a reason that is given must be one of the five standard ones.
 IF OBJECT_ID(N'silver.return_line') IS NULL
 CREATE TABLE silver.return_line (
     return_id      varchar(20)   NOT NULL,
