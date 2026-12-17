@@ -10,6 +10,7 @@ spelling is cleaned; it is skipped when there is no dataset under DATA_ROOT.
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -160,15 +161,15 @@ def test_clean_view_keeps_every_bronze_row_with_its_lineage(cur):
             *row,
         )
     clean = cur.execute(
-        "SELECT source_row_num, landing_date, order_id, line_number, order_date_text, store_code, "
+        "SELECT source_row_num, landing_date, order_id, line_number, order_date, store_code, "
         "customer_id, product_sku, quantity, unit_price, discount_pct, payment_method "
         "FROM silver.v_clean_pos_sales WHERE file_id = ? ORDER BY source_row_num",
         file_id,
     ).fetchall()
 
     assert [tuple(r)[2:] for r in clean] == [
-        ("SO1", 1, "28/11/2026", "STR004", None, "SKU-10001", 2, Decimal("3.31"), Decimal("0"), "Card"),
-        ("SO2", None, "N/A", "STR001", "C000001", "SKU-1", -1, None, Decimal("0.05"), None),
+        ("SO1", 1, date(2026, 11, 28), "STR004", None, "SKU-10001", 2, Decimal("3.31"), Decimal("0"), "Card"),
+        ("SO2", None, None, "STR001", "C000001", "SKU-1", -1, None, Decimal("0.05"), None),
     ]
     assert [r[0] for r in clean] == [1, 2]  # same row numbers as bronze: one clean row per bronze row
     assert str(clean[0][1]) == "2026-11-28"  # landing_date from audit.file_log

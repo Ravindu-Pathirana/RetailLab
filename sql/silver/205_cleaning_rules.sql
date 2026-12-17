@@ -3,15 +3,17 @@
 --   silver.fn_clean_text    trim spaces, tabs, line breaks and non-breaking spaces; '' -> NULL
 --   silver.fn_clean_code    fn_clean_text + upper case        ' str001 ' -> 'STR001', 'ca' -> 'CA'
 --   silver.fn_clean_amount  fn_clean_text, drop a leading '$' '$12.50' -> 12.50; 'abc', '1.234' -> NULL
+--   silver.fn_parse_date    YYYY-MM-DD, DD/MM/YYYY, YYYYMMDD -> date; anything else -> NULL (Task 18)
+--   silver.fn_parse_timestamp  YYYY-MM-DDTHH:MM:SS -> datetime2(0) (CRM updated_at, Task 18)
 --   silver.standard_value   every accepted spelling of a coded value, after fn_clean_code, mapped to
 --                           its one standard spelling: 'CARD' -> 'Card', 'Y' -> '1' (Is Active)
 --   silver.v_clean_<bronze table>  every bronze row with the rules applied (one view per bronze table)
 --
 -- A value the rules cannot read becomes NULL here and is never guessed. Telling "missing" from "unreadable"
 -- and writing the reject to audit.dq_error is Task 19/21's job: they compare the clean column with the
--- raw bronze column (same file_id + source_row_num). Dates stay text until Task 18 (*_text columns).
+-- raw bronze column (same file_id + source_row_num).
 --
--- The three functions are INLINE TABLE-VALUED functions: one row, one column `value`, used with
+-- The functions are INLINE TABLE-VALUED functions: one row, one column `value`, used with
 -- CROSS APPLY silver.fn_clean_code(b.store_code) AS store_code  ->  store_code.value
 -- SQL Server always expands an inline table-valued function into the calling query like a macro, so the
 -- rule is written once and still costs no more than the bare expression. Measured on the 168,831-line
@@ -48,6 +50,43 @@ RETURN
     FROM silver.fn_clean_text(@value) AS t
     CROSS APPLY (SELECT CASE WHEN LEFT(t.value, 1) = N'$' THEN LTRIM(SUBSTRING(t.value, 2, 400))
                              ELSE t.value END AS amount_text) AS a;
+GO
+
+-- Date parser (Task 18, ADR 0011). Exactly three formats are valid (brief, metric definitions):
+--   YYYY-MM-DD   2026-11-03
+--   DD/MM/YYYY   03/11/2026 = 3 November (day first, always: also when the day is 12 or less)
+--   YYYYMMDD     20261103
+-- Anything else is NULL, so the row can be rejected: N/A, yesterday, empty, 12-03-26 (2-digit year, order
+-- unknown), 3/11/2026 (one digit), 2026/11/03, and impossible dates such as 2026-02-30 or 31/31/2026.
+-- How: the shape is checked first with LIKE (binary collation, so [0-9] means the ASCII digits only),
+-- then TRY_CONVERT with an explicit style turns it into a date or NULL for an impossible day:
+-- 23 = yyyy-mm-dd, 103 = dd/mm/yyyy, 112 = yyyymmdd. With a style the result does not depend on the
+-- session's SET DATEFORMAT or SET LANGUAGE, so the Agent job and a laptop session read dates the same way.
+CREATE OR ALTER FUNCTION silver.fn_parse_date (@value nvarchar(400))
+RETURNS TABLE
+AS
+RETURN
+    SELECT CASE
+               WHEN d.text LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' THEN TRY_CONVERT(date, d.text, 23)
+               WHEN d.text LIKE '[0-9][0-9]/[0-9][0-9]/[0-9][0-9][0-9][0-9]' THEN TRY_CONVERT(date, d.text, 103)
+               WHEN d.text LIKE '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'   THEN TRY_CONVERT(date, d.text, 112)
+           END AS value
+    FROM silver.fn_clean_text(@value) AS t
+    CROSS APPLY (SELECT t.value COLLATE Latin1_General_100_BIN2 AS text) AS d;
+GO
+
+-- The CRM's updated_at timestamp: one format only, ISO 8601 to the second (2026-11-28T16:07:55).
+-- Style 126 = yyyy-mm-ddThh:mi:ss. Anything else, or an impossible time, is NULL.
+CREATE OR ALTER FUNCTION silver.fn_parse_timestamp (@value nvarchar(400))
+RETURNS TABLE
+AS
+RETURN
+    SELECT CASE
+               WHEN d.text LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]'
+               THEN TRY_CONVERT(datetime2(0), d.text, 126)
+           END AS value
+    FROM silver.fn_clean_text(@value) AS t
+    CROSS APPLY (SELECT t.value COLLATE Latin1_General_100_BIN2 AS text) AS d;
 GO
 
 -- One row per accepted spelling. source_value is the spelling after fn_clean_code (trimmed, upper case),
@@ -118,7 +157,7 @@ SELECT b.file_id, b.source_row_num, b.run_id, f.landing_date,
        city.value            AS city,
        state.value           AS state,
        region.standard_value AS region,
-       open_date.value       AS open_date_text          -- parsed in Task 18
+       open_date.value       AS open_date
 FROM bronze.store_master AS b
 JOIN audit.file_log AS f ON f.file_id = b.file_id
 CROSS APPLY silver.fn_clean_code(b.store_code) AS store_code
@@ -126,7 +165,7 @@ CROSS APPLY silver.fn_clean_text(b.store_name) AS store_name
 CROSS APPLY silver.fn_clean_text(b.city)       AS city
 CROSS APPLY silver.fn_clean_code(b.state)      AS state
 CROSS APPLY silver.fn_clean_code(b.region)     AS region_code
-CROSS APPLY silver.fn_clean_text(b.open_date)  AS open_date
+CROSS APPLY silver.fn_parse_date(b.open_date)  AS open_date
 LEFT JOIN silver.standard_value AS region
     ON region.domain = 'REGION' AND region.source_value = region_code.value;
 GO
@@ -177,7 +216,7 @@ SELECT b.file_id, b.source_row_num, b.run_id, f.landing_date,
        city.value          AS city,
        state.value         AS state,
        tier.standard_value AS loyalty_tier,
-       updated_at.value    AS updated_at_text             -- parsed in Task 18
+       updated_at.value    AS updated_at_source
 FROM bronze.crm_customer AS b
 JOIN audit.file_log AS f ON f.file_id = b.file_id
 CROSS APPLY silver.fn_clean_code(b.customer_id)   AS customer_id
@@ -188,7 +227,7 @@ CROSS APPLY silver.fn_clean_text(b.contact_phone) AS phone
 CROSS APPLY silver.fn_clean_text(b.address_city)  AS city
 CROSS APPLY silver.fn_clean_code(b.address_state) AS state
 CROSS APPLY silver.fn_clean_code(b.loyalty_tier)  AS tier_code
-CROSS APPLY silver.fn_clean_text(b.updated_at)    AS updated_at
+CROSS APPLY silver.fn_parse_timestamp(b.updated_at) AS updated_at
 LEFT JOIN silver.standard_value AS tier
     ON tier.domain = 'LOYALTY_TIER' AND tier.source_value = tier_code.value;
 GO
@@ -200,7 +239,7 @@ AS
 SELECT b.file_id, b.source_row_num, b.run_id, f.landing_date,
        order_id.value                              AS order_id,
        TRY_CONVERT(smallint, line_number.value)    AS line_number,
-       order_date.value                            AS order_date_text,  -- parsed in Task 18
+       order_date.value                            AS order_date,
        store_code.value                            AS store_code,
        customer_id.value                           AS customer_id,      -- NULL = walk-in
        product_sku.value                           AS product_sku,
@@ -213,7 +252,7 @@ FROM bronze.pos_sales AS b
 JOIN audit.file_log AS f ON f.file_id = b.file_id
 CROSS APPLY silver.fn_clean_code(b.order_id)       AS order_id
 CROSS APPLY silver.fn_clean_text(b.line_number)    AS line_number
-CROSS APPLY silver.fn_clean_text(b.order_date)     AS order_date
+CROSS APPLY silver.fn_parse_date(b.order_date)     AS order_date
 CROSS APPLY silver.fn_clean_code(b.store_code)     AS store_code
 CROSS APPLY silver.fn_clean_code(b.customer_id)    AS customer_id
 CROSS APPLY silver.fn_clean_code(b.product_sku)    AS product_sku
@@ -231,7 +270,7 @@ SELECT b.file_id, b.source_row_num, b.run_id, f.landing_date,
        return_id.value                          AS return_id,
        order_id.value                           AS order_id,
        TRY_CONVERT(smallint, line_number.value) AS line_number,
-       return_date.value                        AS return_date_text,   -- parsed in Task 18
+       return_date.value                        AS return_date,
        TRY_CONVERT(int, quantity.value)         AS quantity,
        reason.standard_value                    AS reason
 FROM bronze.returns AS b
@@ -239,7 +278,7 @@ JOIN audit.file_log AS f ON f.file_id = b.file_id
 CROSS APPLY silver.fn_clean_code(b.return_id)   AS return_id
 CROSS APPLY silver.fn_clean_code(b.order_id)    AS order_id
 CROSS APPLY silver.fn_clean_text(b.line_number) AS line_number
-CROSS APPLY silver.fn_clean_text(b.return_date) AS return_date
+CROSS APPLY silver.fn_parse_date(b.return_date) AS return_date
 CROSS APPLY silver.fn_clean_text(b.quantity)    AS quantity
 CROSS APPLY silver.fn_clean_code(b.reason)      AS reason_code
 LEFT JOIN silver.standard_value AS reason
