@@ -5,6 +5,7 @@
 --   audit.file_log        one row per file seen in Landing: path, content hash, status, reason
 --   audit.step_log        one row per step of a run (bronze, silver, gold, dq, alerts)
 --   audit.dq_error        one row per rule broken by a row (silver), REJECT or WARN
+--   audit.dq_rule         the catalogue of row-level rules: code, source, column, severity, meaning
 --   audit.dq_score        data-quality score per source per run
 --   audit.watermark       the last point loaded, per incremental process
 --   audit.reconciliation  received = rejected + duplicates + new + updates, per source per run
@@ -116,6 +117,20 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_step_log_run')
 CREATE INDEX IX_audit_step_log_run ON audit.step_log (run_id);
+GO
+
+-- The catalogue of row-level data-quality rules (Task 19). Filled by sql/silver/207_reject_rules.sql, next to
+-- the functions that apply the rules, so a rule and its description change together. Power BI's pipeline
+-- page reads it to show rejects by rule with a readable description.
+IF OBJECT_ID(N'audit.dq_rule') IS NULL
+CREATE TABLE audit.dq_rule (
+    rule_code       varchar(50)    NOT NULL CONSTRAINT PK_audit_dq_rule PRIMARY KEY,
+    source_name     varchar(50)    NOT NULL,         -- contract / Landing folder name
+    column_name     varchar(128)   NOT NULL,         -- bronze column the rule looks at
+    severity        varchar(10)    NOT NULL
+        CONSTRAINT CK_audit_dq_rule_severity CHECK (severity IN ('REJECT', 'WARN')),
+    description     nvarchar(400)  NOT NULL
+);
 GO
 
 IF OBJECT_ID(N'audit.dq_error') IS NULL
