@@ -96,7 +96,7 @@ USING (VALUES
     ('RETURN_QTY_MISSING',        'returns', 'quantity',    'REJECT', N'Returned quantity is empty'),
     ('RETURN_QTY_INVALID',        'returns', 'quantity',    'REJECT', N'Returned quantity is not a whole number'),
     ('RETURN_QTY_NOT_POSITIVE',   'returns', 'quantity',    'REJECT', N'Returned quantity is zero or negative'),
-    ('RETURN_QTY_EXCEEDS_SOLD',   'returns', 'quantity',    'REJECT', N'All returns of this sale line together are more than was sold'),
+    ('RETURN_QTY_EXCEEDS_SOLD',   'returns', 'quantity',    'REJECT', N'This return and the accepted returns of the same sale line together are more than was sold'),
     ('RETURN_REASON_UNKNOWN',     'returns', 'reason',      'REJECT', N'Reason is given but is not one of the five standard reasons')
 ) AS source (rule_code, source_name, column_name, severity, description)
 ON target.rule_code = source.rule_code
@@ -259,51 +259,135 @@ RETURN
 GO
 
 -- A return must point at a sale line silver has, and all returns of that line together may not be more than
--- was sold: the returns already in silver (other return ids) plus this file's returns of the same line up to
--- and including this row (in file order). A correction of a return (same return_id sent again) replaces the
--- old quantity, so it is not counted twice.
+-- was sold: the returns already in silver (other return ids) plus the returns of the same line that THIS FILE
+-- loads before this row (in file order), plus this row. A correction of a return (same return_id sent again)
+-- replaces the old quantity, so it is not counted twice.
+--
+-- Only accepted returns count in that running total: a return the file does not load (too big, a bad date,
+-- an unknown reason, ...) takes nothing from the quantity left. Whether a row is accepted depends on the rows
+-- before it, so the total is built row by row per sale line by a recursive CTE. Until the fix of 2026-12-17
+-- every positive quantity counted, so a return after a too-big one was rejected as well (6 of the 7
+-- "yesterday" returns of the data, ADR 0012 and 0014).
+--
+-- The one MULTI-STATEMENT function of the rule set: the rows of the file are checked once into an indexed
+-- table variable, and the recursion walks that. As an inline function the recursion recomputed the checks of
+-- the whole file at every step (the real-data replay went from 27 s to 6 minutes). Returns files are small.
+-- Every other rule is a flag column of @checked, written once: the rule list reports it, and the running total
+-- uses it to decide whether a row is accepted.
+IF OBJECT_ID(N'silver.fn_reject_returns', N'IF') IS NOT NULL
+    DROP FUNCTION silver.fn_reject_returns;      -- the inline version (Task 19): CREATE OR ALTER cannot change the kind
+GO
 CREATE OR ALTER FUNCTION silver.fn_reject_returns (@file_id int)
-RETURNS TABLE
+RETURNS @rejects TABLE (
+    file_id        int           NOT NULL,
+    source_row_num int           NOT NULL,
+    rule_code      varchar(50)   NOT NULL,
+    column_name    varchar(128)  NOT NULL,
+    bad_value      nvarchar(400) NULL
+)
 AS
-RETURN
-    SELECT v.file_id, v.source_row_num, r.rule_code, r.column_name, r.bad_value
+BEGIN
+    DECLARE @checked TABLE (
+        source_row_num   int         NOT NULL PRIMARY KEY,
+        order_key        varchar(20) NULL,
+        line_number      smallint    NULL,
+        quantity         int         NULL,
+        sold             int         NULL,
+        returned_before  int         NOT NULL,
+        n                int         NULL,           -- position among the line's candidate returns in the file
+        ok               bit         NOT NULL,       -- no rule broken but RETURN_QTY_EXCEEDS_SOLD
+        id_missing       bit NOT NULL, id_invalid bit NOT NULL, order_missing bit NOT NULL,
+        line_invalid     bit NOT NULL, order_orphan bit NOT NULL, date_missing bit NOT NULL,
+        date_invalid     bit NOT NULL, qty_missing bit NOT NULL, qty_invalid bit NOT NULL,
+        qty_not_positive bit NOT NULL, reason_unknown bit NOT NULL,
+        exceeds          bit         NOT NULL DEFAULT 0,
+        INDEX IX_line (order_key, line_number, n)
+    );
+
+    INSERT @checked (source_row_num, order_key, line_number, quantity, sold, returned_before, n, ok,
+                     id_missing, id_invalid, order_missing, line_invalid, order_orphan, date_missing,
+                     date_invalid, qty_missing, qty_invalid, qty_not_positive, reason_unknown)
+    SELECT f.source_row_num, f.order_key, f.line_number, f.quantity, f.sold, f.returned_before,
+           -- the rows the quantity check applies to: a known sale line and a positive quantity (so no order,
+           -- line or quantity rule is broken), numbered per sale line in file order
+           IIF(f.candidate = 1,
+               ROW_NUMBER() OVER (PARTITION BY f.candidate, f.order_key, f.line_number ORDER BY f.source_row_num),
+               NULL),
+           IIF(f.id_missing + f.id_invalid + f.date_missing + f.date_invalid + f.reason_unknown = 0, 1, 0),
+           f.id_missing, f.id_invalid, f.order_missing, f.line_invalid, f.order_orphan, f.date_missing,
+           f.date_invalid, f.qty_missing, f.qty_invalid, f.qty_not_positive, f.reason_unknown
     FROM (
-        SELECT c.*,
-               SUM(IIF(c.quantity > 0, c.quantity, 0)) OVER (
-                   PARTITION BY c.order_id, c.line_number ORDER BY c.source_row_num
-                   ROWS UNBOUNDED PRECEDING) AS returned_in_file
-        FROM silver.v_clean_returns AS c
-        WHERE c.file_id = @file_id
-    ) AS v
-    JOIN bronze.returns AS b ON b.file_id = v.file_id AND b.source_row_num = v.source_row_num
-    CROSS APPLY silver.fn_clean_text(b.return_date) AS date_raw
-    CROSS APPLY silver.fn_clean_text(b.quantity)    AS qty_raw
-    CROSS APPLY silver.fn_clean_text(b.reason)      AS reason_raw
-    CROSS APPLY (SELECT CAST(IIF(LEN(v.order_id) <= 20, v.order_id, NULL) AS varchar(20))   AS order_id,
-                        CAST(IIF(LEN(v.return_id) <= 20, v.return_id, NULL) AS varchar(20)) AS return_id) AS k
-    OUTER APPLY (SELECT s.quantity AS sold
-                 FROM silver.sales_line AS s
-                 WHERE s.order_id = k.order_id AND s.line_number = v.line_number) AS sale
-    OUTER APPLY (SELECT SUM(x.quantity) AS returned
-                 FROM silver.return_line AS x
-                 WHERE x.order_id = k.order_id AND x.line_number = v.line_number
-                   AND x.return_id <> ISNULL(k.return_id, '')) AS earlier
+        SELECT v.source_row_num, k.order_id AS order_key, v.line_number, v.quantity, sale.sold,
+               ISNULL(earlier.returned, 0)                                                   AS returned_before,
+               IIF(sale.sold IS NOT NULL AND v.quantity > 0, 1, 0)                           AS candidate,
+               IIF(v.return_id IS NULL, 1, 0)                                                AS id_missing,
+               IIF(LEN(v.return_id) > 20, 1, 0)                                              AS id_invalid,
+               IIF(v.order_id IS NULL, 1, 0)                                                 AS order_missing,
+               IIF(v.line_number IS NULL OR v.line_number <= 0, 1, 0)                        AS line_invalid,
+               IIF(v.order_id IS NOT NULL AND v.line_number > 0 AND sale.sold IS NULL, 1, 0) AS order_orphan,
+               IIF(date_raw.value IS NULL, 1, 0)                                             AS date_missing,
+               IIF(date_raw.value IS NOT NULL AND v.return_date IS NULL, 1, 0)               AS date_invalid,
+               IIF(qty_raw.value IS NULL, 1, 0)                                              AS qty_missing,
+               IIF(qty_raw.value IS NOT NULL AND v.quantity IS NULL, 1, 0)                   AS qty_invalid,
+               IIF(v.quantity <= 0, 1, 0)                                                    AS qty_not_positive,
+               IIF(reason_raw.value IS NOT NULL AND v.reason IS NULL, 1, 0)                  AS reason_unknown
+        FROM silver.v_clean_returns AS v
+        JOIN bronze.returns AS b ON b.file_id = v.file_id AND b.source_row_num = v.source_row_num
+        CROSS APPLY silver.fn_clean_text(b.return_date) AS date_raw
+        CROSS APPLY silver.fn_clean_text(b.quantity)    AS qty_raw
+        CROSS APPLY silver.fn_clean_text(b.reason)      AS reason_raw
+        CROSS APPLY (SELECT CAST(IIF(LEN(v.order_id) <= 20, v.order_id, NULL) AS varchar(20))   AS order_id,
+                            CAST(IIF(LEN(v.return_id) <= 20, v.return_id, NULL) AS varchar(20)) AS return_id) AS k
+        OUTER APPLY (SELECT s.quantity AS sold
+                     FROM silver.sales_line AS s
+                     WHERE s.order_id = k.order_id AND s.line_number = v.line_number) AS sale
+        OUTER APPLY (SELECT SUM(x.quantity) AS returned
+                     FROM silver.return_line AS x
+                     WHERE x.order_id = k.order_id AND x.line_number = v.line_number
+                       AND x.return_id <> ISNULL(k.return_id, '')) AS earlier
+        WHERE v.file_id = @file_id
+    ) AS f;
+
+    -- accepted = quantity of the line's returns accepted in this file up to and including return n
+    WITH running (order_key, line_number, n, source_row_num, exceeds, accepted) AS (
+        SELECT order_key, line_number, n, source_row_num,
+               CAST(IIF(returned_before + quantity > sold, 1, 0) AS bit),
+               CAST(IIF(ok = 1 AND returned_before + quantity <= sold, quantity, 0) AS int)
+        FROM @checked
+        WHERE n = 1
+        UNION ALL
+        SELECT c.order_key, c.line_number, c.n, c.source_row_num,
+               CAST(IIF(c.returned_before + r.accepted + c.quantity > c.sold, 1, 0) AS bit),
+               CAST(r.accepted + IIF(c.ok = 1 AND c.returned_before + r.accepted + c.quantity <= c.sold,
+                                     c.quantity, 0) AS int)
+        FROM running AS r
+        JOIN @checked AS c ON c.order_key = r.order_key AND c.line_number = r.line_number AND c.n = r.n + 1
+    )
+    UPDATE c SET exceeds = r.exceeds
+    FROM @checked AS c
+    JOIN running AS r ON r.source_row_num = c.source_row_num
+    OPTION (MAXRECURSION 0);                     -- one level per return of the same line in the same file
+
+    INSERT @rejects (file_id, source_row_num, rule_code, column_name, bad_value)
+    SELECT @file_id, c.source_row_num, r.rule_code, r.column_name, r.bad_value
+    FROM @checked AS c
+    JOIN bronze.returns AS b ON b.file_id = @file_id AND b.source_row_num = c.source_row_num
     CROSS APPLY (VALUES
-        ('RETURN_ID_MISSING',          'return_id',   b.return_id,   IIF(v.return_id IS NULL, 1, 0)),
-        ('RETURN_ID_INVALID',          'return_id',   b.return_id,   IIF(LEN(v.return_id) > 20, 1, 0)),
-        ('RETURN_ORDER_MISSING',       'order_id',    b.order_id,    IIF(v.order_id IS NULL, 1, 0)),
-        ('RETURN_LINE_NUMBER_INVALID', 'line_number', b.line_number,
-            IIF(v.line_number IS NULL OR v.line_number <= 0, 1, 0)),
-        ('RETURN_ORDER_ORPHAN',        'order_id',    b.order_id,
-            IIF(v.order_id IS NOT NULL AND v.line_number > 0 AND sale.sold IS NULL, 1, 0)),
-        ('RETURN_DATE_MISSING',        'return_date', b.return_date, IIF(date_raw.value IS NULL, 1, 0)),
-        ('RETURN_DATE_INVALID',        'return_date', b.return_date, IIF(date_raw.value IS NOT NULL AND v.return_date IS NULL, 1, 0)),
-        ('RETURN_QTY_MISSING',         'quantity',    b.quantity,    IIF(qty_raw.value IS NULL, 1, 0)),
-        ('RETURN_QTY_INVALID',         'quantity',    b.quantity,    IIF(qty_raw.value IS NOT NULL AND v.quantity IS NULL, 1, 0)),
-        ('RETURN_QTY_NOT_POSITIVE',    'quantity',    b.quantity,    IIF(v.quantity <= 0, 1, 0)),
-        ('RETURN_QTY_EXCEEDS_SOLD',    'quantity',    b.quantity,
-            IIF(v.quantity > 0 AND ISNULL(earlier.returned, 0) + v.returned_in_file > sale.sold, 1, 0)),
-        ('RETURN_REASON_UNKNOWN',      'reason',      b.reason,      IIF(reason_raw.value IS NOT NULL AND v.reason IS NULL, 1, 0))
+        ('RETURN_ID_MISSING',          'return_id',   b.return_id,   c.id_missing),
+        ('RETURN_ID_INVALID',          'return_id',   b.return_id,   c.id_invalid),
+        ('RETURN_ORDER_MISSING',       'order_id',    b.order_id,    c.order_missing),
+        ('RETURN_LINE_NUMBER_INVALID', 'line_number', b.line_number, c.line_invalid),
+        ('RETURN_ORDER_ORPHAN',        'order_id',    b.order_id,    c.order_orphan),
+        ('RETURN_DATE_MISSING',        'return_date', b.return_date, c.date_missing),
+        ('RETURN_DATE_INVALID',        'return_date', b.return_date, c.date_invalid),
+        ('RETURN_QTY_MISSING',         'quantity',    b.quantity,    c.qty_missing),
+        ('RETURN_QTY_INVALID',         'quantity',    b.quantity,    c.qty_invalid),
+        ('RETURN_QTY_NOT_POSITIVE',    'quantity',    b.quantity,    c.qty_not_positive),
+        ('RETURN_QTY_EXCEEDS_SOLD',    'quantity',    b.quantity,    c.exceeds),
+        ('RETURN_REASON_UNKNOWN',      'reason',      b.reason,      c.reason_unknown)
     ) AS r (rule_code, column_name, bad_value, broken)
     WHERE r.broken = 1;
+
+    RETURN;
+END;
 GO

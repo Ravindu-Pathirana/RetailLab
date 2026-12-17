@@ -72,7 +72,8 @@ caught *before* the insert, with a reason, for `audit.dq_error` (Task 21) and fo
    - a missing city, of a customer or a store (a warning, ADR 0013);
    - a missing return reason (a warning, ADR 0013).
 7. **Returns are checked together** (5b): returns already in silver for the same sale line (other
-   return ids) plus this file's returns of that line up to this row may not exceed the quantity sold. A
+   return ids) plus this file's **accepted** returns of that line up to this row may not exceed the
+   quantity sold (corrected on 2026-12-17, see the last consequence). A
    correction of a return (same `return_id`) replaces the old quantity instead of adding to it. In the
    data, 63 sale lines are returned twice, once in the history and again in a daily file, often 1 unit
    each of a 1-unit line. Checked one by one, these would show more units returned than sold.
@@ -99,16 +100,33 @@ Real data (all 28 files, loaded day by day in the order above):
 | `PRODUCT_CATEGORY_ORPHAN` | 1 | `XXX` |
 | `RETURN_DATE_INVALID` | 7 | `yesterday` |
 | `RETURN_ORDER_ORPHAN` | 39 | 7 × `SO99999999`, 29 for sale lines that were themselves rejected, 3 late-arriving orders (decision 8) |
-| `RETURN_QTY_EXCEEDS_SOLD` | 66 | 7 more than sold on their own, 59 together with earlier returns |
+| `RETURN_QTY_EXCEEDS_SOLD` | 60 | 7 more than sold on their own, 53 together with earlier accepted returns (66 before the fix of 2026-12-17) |
 
 The counts were confirmed by an independent Python count over the raw files.
 
 - A return for a sale line that was itself rejected is rejected too. That's correct: the warehouse
   doesn't know that sale. Reprocessing a corrected sales file (M4) lets the return pass when it's
   re-checked.
-- When several returns of one line arrive in the same file, a rejected one still counts in the running
-  total for later rows of that line. This is a deliberately simple rule; there is no such case in the
-  data.
+- **Corrected on 2026-12-17.** At first, every positive quantity of the file counted in the running total
+  of a sale line, including returns that were themselves rejected, and this ADR said "there is no such case
+  in the data". There is: each `yesterday` return (`RTyyyymmdd9003`) follows a return of the same line
+  that is too big (`…9002`, 6–7 units), so 7 returns got `RETURN_QTY_EXCEEDS_SOLD` as a second reason
+  (found while logging rejects in Task 21, ADR 0014). Now only accepted returns count. Whether a return is
+  accepted depends on the returns before it, so `fn_reject_returns` builds the total row by row (a
+  recursive CTE). It is the one multi-statement function of the rule set: the checks go into an indexed
+  table variable once, because as an inline function the recursion recomputed them at every step (6
+  minutes instead of 27 s for the real data). `RETURN_QTY_EXCEEDS_SOLD` went from 66 to 60 rows; the rows
+  rejected are the same, since the 6 returns that changed are rejected for their date anyway.
+  Three properties of the running total, each with an e2e test:
+  - **It starts from earlier days**, not from zero: from the returns silver already holds for the sale
+    line (returns accepted from earlier files). Rejected returns never reach silver, so they count for
+    nothing there either.
+  - **File order is `source_row_num`**, the row number saved at load. It is part of the bronze primary key
+    (`file_id, source_row_num`), so there are no ties and the result is the same on every run.
+  - **No limit of 100 returns.** SQL Server stops a recursive CTE after 100 levels by default. The
+    recursion here is one level per return of the same sale line in the same file (it starts again at
+    every line), and the statement has `OPTION (MAXRECURSION 0)`. That hint is refused inside an inline
+    function or a view, but allowed in a multi-statement function. 150 returns of one line are tested.
 - Rule lookups cost little: the 168,831-line history file is checked in 2.4 s. The whole dataset,
   checked and loaded day by day, takes about 13 s.
 - A new rule means one line in the function plus one row in the catalogue. The unit test fails if

@@ -33,7 +33,9 @@ REAL_DATA_REJECTS = {
     # 7 x SO99999999 (never existed), 29 for sale lines that were themselves rejected, and 3 that land before
     # their late-arriving sale (re-checked by later runs, ADR 0012)
     "RETURN_ORDER_ORPHAN": 39,
-    "RETURN_QTY_EXCEEDS_SOLD": 66,  # 7 more than sold on their own, 59 together with earlier returns
+    # 7 more than sold on their own, 53 together with earlier accepted returns (66 before the fix of
+    # 2026-12-17, which stopped counting rejected returns in the running total of a sale line)
+    "RETURN_QTY_EXCEEDS_SOLD": 60,
 }
 
 # Warnings in the provided dataset (ADR 0013): rows that load without a value the brief lets them miss.
@@ -43,11 +45,10 @@ REAL_DATA_WARNINGS = {
     "CUSTOMER_CITY_MISSING": 61,  # "city": null in 61 customer records, none of them rejected
 }
 
-# Distinct rows: rejected rows (with at least one REJECT) and warned rows (loaded, with a WARN). 2,048 rejects
-# but 2,038 rows: 10 rows break two rules. 3 sales rows (an invalid date and quantity -1 twice; an empty date
-# and an empty quantity once) and the 7 returns dated "yesterday" (RTyyyymmdd9003), which also exceed what
-# was sold because the return just before them in the same file (RTyyyymmdd9002, 6-7 units) counts in the
-# running total of that sale line.
+# Distinct rows: rejected rows (with at least one REJECT) and warned rows (loaded, with a WARN). 2,042 rejects
+# but 2,038 rows: 4 rows break two rules. 3 sales rows (an invalid date and quantity -1 twice; an empty date
+# and an empty quantity once) and 1 return dated "yesterday" (RT202612039003 of SO00073261: 1 unit sold,
+# already returned in the file of 29 Nov).
 REAL_DATA_ROWS = {"rejected": 2038, "warned": 61}
 
 
