@@ -1,9 +1,10 @@
-"""Reject and warning rules on the whole real dataset, logged to audit.dq_error (Tasks 19-21, ADR 0012-0014).
+"""The whole real dataset through the row rules and the silver load (Tasks 19-22, ADR 0012-0015).
 
-The 28 provided files are replayed into RetailDW_Test, then every loaded file is checked day by day in the
-silver load order: silver.usp_log_row_rules writes its findings to audit.dq_error, and its rows with no
-REJECT there go into silver (a stand-in loader, conftest.load_day_by_day), so later files are checked
-against them. About 30 s; skipped without a dataset.
+The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
+the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
+file to audit.dq_error, then loads the rest (duplicates removed, corrections applied), and
+silver.usp_recheck_late_returns loads returns whose sale arrived after them. About 30 s; skipped without a
+dataset.
 
 Run locally: pytest -m e2e tests/e2e/test_row_rules_real_data.py
 """
@@ -30,12 +31,14 @@ REAL_DATA_REJECTS = {
     "SALES_PRODUCT_ORPHAN": 4,  # SKU-99999, SKU-12345, SKU-00000
     "PRODUCT_CATEGORY_ORPHAN": 1,  # XXX
     "RETURN_DATE_INVALID": 7,  # yesterday
-    # 7 x SO99999999 (never existed), 29 for sale lines that were themselves rejected, and 3 that land before
-    # their late-arriving sale (re-checked by later runs, ADR 0012)
-    "RETURN_ORDER_ORPHAN": 39,
-    # 7 more than sold on their own, 53 together with earlier accepted returns (66 before the fix of
-    # 2026-12-17, which stopped counting rejected returns in the running total of a sale line)
-    "RETURN_QTY_EXCEEDS_SOLD": 60,
+    # 7 x SO99999999 (never existed) and 29 for sale lines that were themselves rejected. 39 until Task 22:
+    # the 3 returns that land before their late-arriving sale (SO00074844, SO00074942) are checked again
+    # once the sale is in silver, and load (ADR 0015)
+    "RETURN_ORDER_ORPHAN": 36,
+    # 7 more than sold on their own, 54 together with earlier accepted returns. 61 since Task 22: the late
+    # return RT2026120100015 (1 of the 2 units of SO00074844/2) now loads, so RT2026120300079 (2 units, 3 Dec)
+    # is more than is left (60 before; 66 before the fix of 2026-12-17)
+    "RETURN_QTY_EXCEEDS_SOLD": 61,
 }
 
 # Warnings in the provided dataset (ADR 0013): rows that load without a value the brief lets them miss.
@@ -45,15 +48,116 @@ REAL_DATA_WARNINGS = {
     "CUSTOMER_CITY_MISSING": 61,  # "city": null in 61 customer records, none of them rejected
 }
 
-# Distinct rows: rejected rows (with at least one REJECT) and warned rows (loaded, with a WARN). 2,042 rejects
-# but 2,038 rows: 4 rows break two rules. 3 sales rows (an invalid date and quantity -1 twice; an empty date
-# and an empty quantity once) and 1 return dated "yesterday" (RT202612039003 of SO00073261: 1 unit sold,
-# already returned in the file of 29 Nov).
-REAL_DATA_ROWS = {"rejected": 2038, "warned": 61}
+# Distinct rows with at least one REJECT / WARN at the end. 2,040 rejects on 2,036 rows: 4 rows break two
+# rules. 3 sales rows (an invalid date and quantity -1 twice; an empty date and an empty quantity once) and
+# 1 return dated "yesterday" (RT202612039003 of SO00073261: 1 unit sold, already returned on 29 Nov).
+REAL_DATA_ROWS = {"REJECT": 2036, "WARN": 61}
+
+# The silver load, per bronze table (ADR 0015): every row received is counted once,
+# received = rejected + duplicate + outdated + inserted + updated (the procedure checks it, too).
+# rejected = rejected when the file was loaded (the 3 late returns were rejected then, loaded later).
+REAL_DATA_LOAD = {
+    # 12 stores twice (27 and 30 Nov): 11 unchanged, STR005 renamed; STR013 new on 30 Nov
+    "store_master": dict(received=25, rejected=0, warned=0, duplicate=11, outdated=0, inserted=13, updated=1),
+    "erp_category": dict(received=16, rejected=0, warned=0, duplicate=8, outdated=0, inserted=8, updated=0),
+    # SKU-10001 twice in the 27 Nov file; on 29 Nov 130 unchanged, 14 changed (price, category, inactive),
+    # 1 new
+    "erp_product": dict(
+        received=293, rejected=1, warned=0, duplicate=131, outdated=0, inserted=147, updated=14
+    ),
+    # C000006 twice in the FULL file; the deltas: 13 re-sent with only a new updated_at, 162 changes, 92 new
+    "crm_customer": dict(
+        received=2768, rejected=0, warned=61, duplicate=14, outdated=0, inserted=2592, updated=162
+    ),
+    # 1,683 exact duplicate rows (20 of them are rejected copies); 5 lines of 30 Nov re-sent on 1 Dec with a
+    # new quantity: 4 corrections applied, 1 rejected (SO00074886/2, empty quantity)
+    "pos_sales": dict(
+        received=170464, rejected=1932, warned=0, duplicate=1663, outdated=0, inserted=166865, updated=4
+    ),
+    "returns": dict(
+        received=3380,
+        rejected=106,
+        warned=0,
+        duplicate=0,
+        outdated=0,
+        inserted=3274,
+        updated=0,
+        late_loaded=3,
+    ),
+}
+SILVER_ROWS = {
+    "store": 13,
+    "category": 8,
+    "product": 147,
+    "customer": 2592,
+    "sales_line": 166865,
+    "return_line": 3277,  # 3,274 + the 3 late returns
+}
+
+# An independent check of silver: per business key, the latest row (landing date, then file, then row) that
+# has no REJECT must be the row silver holds, with the same values (the columns row_hash covers).
+# bronze table -> (silver table, key, compared columns)
+SILVER = {
+    "store_master": ("store", ["store_code"], ["store_name", "city", "state", "region", "open_date"]),
+    "erp_category": ("category", ["category_code"], ["category_name", "department"]),
+    "erp_product": (
+        "product",
+        ["sku"],
+        ["product_name", "category_code", "unit_cost", "list_price", "is_active"],
+    ),
+    "crm_customer": (
+        "customer",
+        ["customer_id"],
+        ["first_name", "last_name", "email", "phone", "city", "state", "loyalty_tier"],
+    ),
+    "pos_sales": (
+        "sales_line",
+        ["order_id", "line_number"],
+        [
+            "order_date",
+            "store_code",
+            "customer_id",
+            "product_sku",
+            "quantity",
+            "unit_price",
+            "discount_pct",
+            "payment_method",
+        ],
+    ),
+    "returns": (
+        "return_line",
+        ["return_id"],
+        ["order_id", "line_number", "return_date", "quantity", "reason"],
+    ),
+}
+
+
+def _silver_check(cur, bronze: str) -> tuple[int, int, int]:
+    """(latest valid versions, silver rows, rows whose values differ from the latest valid version)."""
+    silver, key, compared = SILVER[bronze]
+    binary = " COLLATE Latin1_General_100_BIN2"
+
+    def values(alias: str) -> str:
+        return ", ".join(f"CAST({alias}.{c} AS nvarchar(400)){binary}" for c in compared)
+
+    on = " AND ".join(f"t.{k} = w.{k}" for k in key)
+    return tuple(
+        cur.execute(
+            f"WITH latest AS (SELECT v.*, ROW_NUMBER() OVER (PARTITION BY {', '.join('v.' + k for k in key)} "
+            f"ORDER BY v.landing_date DESC, v.file_id DESC, v.source_row_num DESC) AS rn "
+            f"FROM silver.v_clean_{bronze} AS v WHERE NOT EXISTS (SELECT 1 FROM audit.dq_error AS e "
+            f"WHERE e.file_id = v.file_id AND e.table_name = '{bronze}' "
+            f"AND e.source_row_num = v.source_row_num "
+            f"AND e.severity = 'REJECT')) "
+            f"SELECT (SELECT COUNT(*) FROM latest WHERE rn = 1), (SELECT COUNT(*) FROM silver.{silver}), "
+            f"(SELECT COUNT(*) FROM latest AS w JOIN silver.{silver} AS t ON {on} WHERE w.rn = 1 "
+            f"AND EXISTS (SELECT {values('w')} EXCEPT SELECT {values('t')}))"
+        ).fetchone()
+    )
 
 
 @needs_dataset
-def test_real_data_rejects_and_warnings(test_db, env):
+def test_real_data_rules_and_silver_load(test_db, env):
     conn, run_ids = test_db
     copy_dataset(env)
     code, days = pipeline.run_all(load_settings(), trigger="TEST")
@@ -61,7 +165,7 @@ def test_real_data_rejects_and_warnings(test_db, env):
     assert code == 0
     cur = conn.cursor()
     try:
-        findings, rows, _ = load_day_by_day(cur, run_ids)
+        findings, loads, _ = load_day_by_day(cur, run_ids)
         runs = ", ".join(str(r) for r in run_ids)
         distinct = cur.execute(
             "SELECT severity, COUNT(*) FROM (SELECT DISTINCT severity, file_id, table_name, source_row_num "
@@ -71,12 +175,30 @@ def test_real_data_rejects_and_warnings(test_db, env):
             "SELECT COUNT(*) FROM audit.v_dq_error "
             f"WHERE run_id IN ({runs}) AND (file_name IS NULL OR rule_description IS NULL)"
         ).fetchone()[0]
+        checks = {bronze: _silver_check(cur, bronze) for bronze in SILVER}
+        named = cur.execute(
+            "SELECT "
+            "(SELECT quantity FROM silver.sales_line WHERE order_id = 'SO00074885' AND line_number = 1), "
+            "(SELECT quantity FROM silver.sales_line WHERE order_id = 'SO00074886' AND line_number = 2), "
+            "(SELECT store_name FROM silver.store WHERE store_code = 'STR005'), "
+            "(SELECT COUNT(*) FROM silver.return_line WHERE order_id IN ('SO00074844', 'SO00074942'))"
+        ).fetchone()
     finally:
         conn.rollback()  # the silver and dq_error rows were only needed for this check
 
     assert {rule: n for (severity, rule), n in findings.items() if severity == "REJECT"} == REAL_DATA_REJECTS
     assert {rule: n for (severity, rule), n in findings.items() if severity == "WARN"} == REAL_DATA_WARNINGS
     # rows, not rules: a row that breaks two rules is one rejected row
-    assert dict(rows) == REAL_DATA_ROWS
-    assert {severity: n for severity, n in distinct} == {"REJECT": rows["rejected"], "WARN": rows["warned"]}
+    assert dict(distinct) == REAL_DATA_ROWS
     assert unreadable == 0
+
+    assert {table: dict(c) for table, c in loads.items()} == REAL_DATA_LOAD
+    # the rows rejected when loaded, less the late returns loaded since, are the rejected rows at the end
+    rejected = sum(c["rejected"] for c in loads.values()) - loads["returns"]["late_loaded"]
+    assert rejected == REAL_DATA_ROWS["REJECT"]
+    for bronze, (latest, silver_rows, different) in checks.items():
+        assert latest == silver_rows == SILVER_ROWS[SILVER[bronze][0]], bronze
+        assert different == 0, bronze
+    # a correction applied (quantity 4 -> 5), a correction rejected (empty quantity: 6 stays), a rename, and
+    # the 3 late returns
+    assert tuple(named) == (5, 6, "BrightMart Atlanta Midtown", 3)
