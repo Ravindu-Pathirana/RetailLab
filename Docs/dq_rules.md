@@ -45,7 +45,7 @@ Rule families are the same for every column:
   known code;
 - `_NOT_POSITIVE`: quantity is zero or negative;
 - `_ORPHAN`: the store, product, category or sale line it points at doesn't exist;
-- `_EXCEEDS_SOLD`: all returns of a sale line together are more than was sold.
+- `_EXCEEDS_SOLD`: the accepted returns of a sale line together are more than was sold.
 
 The tables below are the seed of `audit.dq_rule` (`sql/silver/207_reject_rules.sql` and
 `208_warning_rules.sql`); `tests/unit/test_dq_error.py` keeps them in step.
@@ -142,6 +142,6 @@ The tables below are the seed of `audit.dq_rule` (`sql/silver/207_reject_rules.s
 | `RETURN_QTY_MISSING` | `quantity` | REJECT | Returned quantity is empty |
 | `RETURN_QTY_INVALID` | `quantity` | REJECT | Returned quantity is not a whole number |
 | `RETURN_QTY_NOT_POSITIVE` | `quantity` | REJECT | Returned quantity is zero or negative |
-| `RETURN_QTY_EXCEEDS_SOLD` | `quantity` | REJECT | All returns of this sale line together are more than was sold |
+| `RETURN_QTY_EXCEEDS_SOLD` | `quantity` | REJECT | This return and the accepted returns of the same sale line together are more than was sold |
 | `RETURN_REASON_UNKNOWN` | `reason` | REJECT | Reason is given but is not one of the five standard reasons |
 | `RETURN_REASON_MISSING` | `reason` | WARN | Return reason is empty; the return is loaded without a reason |
