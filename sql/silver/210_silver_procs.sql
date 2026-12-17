@@ -1,7 +1,8 @@
 -- TODO(you): one procedure per source, e.g. silver.usp_load_pos_sales @file_id int
 -- Pattern for each:
 --   1. Parse + standardize from bronze for the given file(s) (TRY_CONVERT, UPPER(TRIM()), ...)
---   2. Write rule violations to audit.dq_error (rule, column, bad value, file)
+--   2. EXEC silver.usp_log_row_rules (209) per bronze table, BEFORE writing to silver; then leave out the
+--      rows with a REJECT in audit.dq_error (ADR 0014)
 --   3. De-duplicate within the batch
 --   4. MERGE into the silver table on the business key (insert new, update changed)
 --   5. Return counts for reconciliation: received, rejected, duplicates, inserted, updated

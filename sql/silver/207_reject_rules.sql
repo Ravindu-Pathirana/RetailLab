@@ -6,7 +6,7 @@
 --                                    (file_id, source_row_num, rule_code, column_name, bad_value)
 --
 -- A row with at least one reject is not loaded; every other row of the file still is (brief 3.1: "handled
--- without failing the whole load"). Writing these rows to audit.dq_error is Task 21; warnings that let the
+-- without failing the whole load"). silver.usp_log_row_rules (209) writes them to audit.dq_error; warnings that let the
 -- row load (missing city, missing return reason) are in 208_warning_rules.sql (Task 20).
 --
 -- How every function works: the clean view (205) gives the cleaned value, bronze gives the raw value. A

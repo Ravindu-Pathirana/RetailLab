@@ -133,23 +133,55 @@ CREATE TABLE audit.dq_rule (
 );
 GO
 
+-- One row per rule a bronze row breaks (Task 21, requirement 3.2: "each rejected row is stored with the rule it
+-- broke, the column, the bad value, and its source file"). Written by silver.usp_log_row_rules
+-- (sql/silver/209) from the reject and warning functions. The whole row stays in bronze.<table_name> at
+-- (file_id, source_row_num): bronze is an exact copy and is never deleted. Readable form: audit.v_dq_error.
 IF OBJECT_ID(N'audit.dq_error') IS NULL
 CREATE TABLE audit.dq_error (
     dq_error_id     bigint IDENTITY(1,1) CONSTRAINT PK_audit_dq_error PRIMARY KEY,
-    file_id         int            NOT NULL
+    run_id          int            NOT NULL          -- the run that checked the row
+        CONSTRAINT FK_audit_dq_error_run REFERENCES audit.etl_run (run_id),
+    file_id         int            NOT NULL          -- the source file
         CONSTRAINT FK_audit_dq_error_file REFERENCES audit.file_log (file_id),
-    source_row_num  int            NOT NULL,         -- row in the source file (bronze.source_row_num)
-    rule_code       varchar(50)    NOT NULL,         -- e.g. SALES_QTY_MISSING, ORPHAN_PRODUCT
-    column_name     varchar(128)   NULL,
-    bad_value       nvarchar(400)  NULL,
-    severity        varchar(10)    NOT NULL
+    table_name      varchar(128)   NOT NULL,         -- bronze table: one ERP file has two (product, category)
+    source_row_num  int            NOT NULL,         -- row in that table of the file (bronze.source_row_num)
+    rule_code       varchar(50)    NOT NULL          -- e.g. SALES_QTY_MISSING, described in audit.dq_rule
+        CONSTRAINT FK_audit_dq_error_rule REFERENCES audit.dq_rule (rule_code),
+    column_name     varchar(128)   NOT NULL,         -- bronze column the rule looks at
+    bad_value       nvarchar(400)  NULL,             -- the raw value as delivered (NULL: nothing was sent)
+    severity        varchar(10)    NOT NULL          -- REJECT: row not loaded; WARN: loaded, flagged
         CONSTRAINT CK_audit_dq_error_severity CHECK (severity IN ('REJECT', 'WARN')),
     logged_at       datetime2(3)   NOT NULL CONSTRAINT DF_audit_dq_error_logged DEFAULT SYSDATETIME()
 );
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_dq_error_file')
-CREATE INDEX IX_audit_dq_error_file ON audit.dq_error (file_id, rule_code);
+-- Upgrade for databases built before Task 21: nothing wrote dq_error yet, so the table is empty and NOT NULL
+-- columns can be added without a default. column_name was NULL-able.
+IF COL_LENGTH(N'audit.dq_error', N'run_id') IS NULL
+    ALTER TABLE audit.dq_error ADD run_id int NOT NULL
+        CONSTRAINT FK_audit_dq_error_run REFERENCES audit.etl_run (run_id);
+GO
+IF COL_LENGTH(N'audit.dq_error', N'table_name') IS NULL
+    ALTER TABLE audit.dq_error ADD table_name varchar(128) NOT NULL;
+GO
+IF COLUMNPROPERTY(OBJECT_ID(N'audit.dq_error'), N'column_name', 'AllowsNull') = 1
+    ALTER TABLE audit.dq_error ALTER COLUMN column_name varchar(128) NOT NULL;
+GO
+IF OBJECT_ID(N'audit.FK_audit_dq_error_rule') IS NULL
+    ALTER TABLE audit.dq_error ADD CONSTRAINT FK_audit_dq_error_rule
+        FOREIGN KEY (rule_code) REFERENCES audit.dq_rule (rule_code);
+GO
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_dq_error_file')
+    DROP INDEX IX_audit_dq_error_file ON audit.dq_error;
+GO
+
+-- "Which rows of this file's table were rejected?": the silver load (Task 22) reads it to skip them.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_dq_error_row')
+CREATE INDEX IX_audit_dq_error_row ON audit.dq_error (file_id, table_name, source_row_num) INCLUDE (severity);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_dq_error_run')
+CREATE INDEX IX_audit_dq_error_run ON audit.dq_error (run_id);
 GO
 -- Reconciliation (3.3), one row per source per run:
 -- rows received = rejected + duplicates removed + new + updates.

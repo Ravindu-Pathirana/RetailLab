@@ -69,6 +69,12 @@ def test_db(env, monkeypatch):
             for table in BRONZE:
                 cur.execute(f"DELETE bronze.{table} WHERE run_id = ?", run_id)
             cur.execute("DELETE audit.step_log WHERE run_id = ?", run_id)
+            cur.execute(
+                "DELETE audit.dq_error WHERE run_id = ? "
+                "OR file_id IN (SELECT file_id FROM audit.file_log WHERE run_id = ?)",
+                run_id,
+                run_id,
+            )
             cur.execute("DELETE audit.file_log WHERE run_id = ?", run_id)
             cur.execute("DELETE audit.etl_run WHERE run_id = ?", run_id)
         conn.commit()
@@ -146,10 +152,10 @@ def db(env):
         conn.close()
 
 
-def check_rows(db, bronze: str, rows: list[dict], source: str) -> tuple[list[set[str]], list[set[str]]]:
-    """Insert rows as one bronze file; return (rejects, warnings): the rule codes per row, in row order."""
+def insert_rows(db, bronze: str, rows: list[dict], source: str, file_id: int | None = None) -> int:
+    """Insert rows as one bronze file (a new LOADED file, or the given one); returns its file_id."""
     cur, make_file, run_id = db
-    file_id = make_file(source)
+    file_id = file_id or make_file(source)
     for i, row in enumerate(rows, start=1):
         cur.execute(
             f"INSERT bronze.{bronze} (run_id, file_id, source_row_num, {', '.join(row)}) "
@@ -159,6 +165,13 @@ def check_rows(db, bronze: str, rows: list[dict], source: str) -> tuple[list[set
             i,
             *row.values(),
         )
+    return file_id
+
+
+def check_rows(db, bronze: str, rows: list[dict], source: str) -> tuple[list[set[str]], list[set[str]]]:
+    """Insert rows as one bronze file; return (rejects, warnings): the rule codes per row, in row order."""
+    cur = db[0]
+    file_id = insert_rows(db, bronze, rows, source)
     found = {}
     for kind in ("reject", "warn"):
         found[kind] = [set() for _ in rows]
@@ -242,9 +255,25 @@ LOADS = {
 }
 
 
+def log_row_rules(cur, file_id: int, bronze: str, run_id: int) -> tuple[int, int]:
+    """EXEC silver.usp_log_row_rules: write the file's findings for one bronze table to audit.dq_error.
+    Returns (rows rejected, rows warned)."""
+    return tuple(
+        cur.execute(
+            "SET NOCOUNT ON; DECLARE @rejected int, @warned int; "
+            "EXEC silver.usp_log_row_rules ?, ?, ?, @rejected OUTPUT, @warned OUTPUT; "
+            "SELECT @rejected, @warned",
+            file_id,
+            bronze,
+            run_id,
+        ).fetchone()
+    )
+
+
 def load_valid_rows(cur, file_id: int, bronze: str, silver: str, key: list[str], columns: list[str]) -> None:
     """A stand-in for the silver load procedures (Task 22), so orphans can be checked on real data: the
-    rows of one file with no reject go into silver, the last row per key wins, an existing key is replaced."""
+    rows of one file with no REJECT in audit.dq_error go into silver, the last row per key wins, an existing
+    key is replaced."""
     lineage = ["landing_date", "file_id", "source_row_num", "run_id"]
     # file_id is inlined, not a parameter: a parameterized SELECT INTO #temp drops the table at once
     file_id = int(file_id)
@@ -252,8 +281,9 @@ def load_valid_rows(cur, file_id: int, bronze: str, silver: str, key: list[str],
         f"SELECT v.* INTO #valid FROM (SELECT c.*, ROW_NUMBER() OVER (PARTITION BY {', '.join(key)} "
         f"ORDER BY c.source_row_num DESC) AS rn FROM silver.v_clean_{bronze} AS c "
         f"WHERE c.file_id = {file_id} "
-        f"AND NOT EXISTS (SELECT 1 FROM silver.fn_reject_{bronze}({file_id}) AS r "
-        f"WHERE r.source_row_num = c.source_row_num)) AS v WHERE v.rn = 1"
+        f"AND NOT EXISTS (SELECT 1 FROM audit.dq_error AS e WHERE e.file_id = {file_id} "
+        f"AND e.table_name = '{bronze}' AND e.source_row_num = c.source_row_num "
+        f"AND e.severity = 'REJECT')) AS v WHERE v.rn = 1"
     )
     on = " AND ".join(f"t.{k} = v.{k}" for k in key)
     cur.execute(f"DELETE t FROM silver.{silver} AS t JOIN #valid AS v ON {on}")
@@ -263,25 +293,32 @@ def load_valid_rows(cur, file_id: int, bronze: str, silver: str, key: list[str],
 
 
 def load_day_by_day(cur, run_ids: list[int]) -> tuple[collections.Counter, collections.Counter, dict]:
-    """Every loaded file of the runs, by landing date and in SOURCE_ORDER: count its rejects and warnings
-    (before the file is in silver, as the real load must), then load the rest.
-    Returns (rejects per rule, warnings per rule, seconds per file and bronze table)."""
+    """Every loaded file of the runs, by landing date and in SOURCE_ORDER: log its rejects and warnings to
+    audit.dq_error (before the file is in silver, as the real load must), then load the rest.
+    Returns (findings per (severity, rule) read back from dq_error, rows rejected / warned as the procedure
+    counted them, seconds per bronze table and landing date)."""
+    runs = ", ".join(str(int(r)) for r in run_ids)
     files = cur.execute(
-        f"SELECT file_id, source_name, landing_date FROM audit.file_log "
-        f"WHERE status = 'LOADED' AND run_id IN ({', '.join(str(int(r)) for r in run_ids)})"
+        f"SELECT file_id, run_id, source_name, landing_date FROM audit.file_log "
+        f"WHERE status = 'LOADED' AND run_id IN ({runs})"
     ).fetchall()
     files.sort(key=lambda f: (f.landing_date, SOURCE_ORDER.index(f.source_name), f.file_id))
-    rejects: collections.Counter = collections.Counter()
-    warnings: collections.Counter = collections.Counter()
+    rows: collections.Counter = collections.Counter()
     timings = {}
     for f in files:
         for bronze, silver, key, columns in LOADS[f.source_name]:
             started = time.perf_counter()
-            found = cur.execute(f"SELECT rule_code FROM silver.fn_reject_{bronze}(?)", f.file_id).fetchall()
-            rejects.update(r.rule_code for r in found)
-            if bronze in WARN_TABLES:
-                found = cur.execute(f"SELECT rule_code FROM silver.fn_warn_{bronze}(?)", f.file_id).fetchall()
-                warnings.update(r.rule_code for r in found)
+            rejected, warned = log_row_rules(cur, f.file_id, bronze, f.run_id)
             timings[f"{bronze} {f.landing_date}"] = round(time.perf_counter() - started, 2)
+            rows.update(rejected=rejected, warned=warned)
             load_valid_rows(cur, f.file_id, bronze, silver, key, columns)
-    return rejects, warnings, timings
+    findings = collections.Counter(
+        {
+            (r.severity, r.rule_code): r.n
+            for r in cur.execute(
+                f"SELECT severity, rule_code, COUNT(*) AS n FROM audit.dq_error "
+                f"WHERE run_id IN ({runs}) GROUP BY severity, rule_code"
+            )
+        }
+    )
+    return findings, rows, timings
