@@ -176,6 +176,64 @@ def test_running_totals_of_different_sale_lines_are_apart(db):
     assert _rejects(db, "returns", rows, "returns") == [{"RETURN_QTY_EXCEEDS_SOLD"}, set(), set()]
 
 
+@pytest.mark.parametrize(
+    "returned_on_earlier_days, expected",
+    [
+        (0, [set(), {"RETURN_QTY_EXCEEDS_SOLD"}]),  # sold 2: RT1 takes both units, RT2 finds none left
+        (1, [{"RETURN_QTY_EXCEEDS_SOLD"}, set()]),  # RT0 (earlier file) took 1: RT1 (2) too big, RT2 (1) fits
+        (2, [{"RETURN_QTY_EXCEEDS_SOLD"}, {"RETURN_QTY_EXCEEDS_SOLD"}]),  # nothing left at all
+    ],
+)
+def test_the_running_total_starts_from_returns_accepted_on_earlier_days(
+    db, returned_on_earlier_days, expected
+):
+    """The total of a sale line does not start from zero: it starts from the returns silver already holds,
+    i.e. returns accepted from earlier files (RT0 here). Rejected returns of earlier files never reach silver,
+    so they count for nothing."""
+    cur, _, _ = db
+    if returned_on_earlier_days == 0:
+        cur.execute("DELETE silver.return_line WHERE return_id = 'RT0'")
+    else:
+        cur.execute(
+            "UPDATE silver.return_line SET quantity = ? WHERE return_id = 'RT0'", returned_on_earlier_days
+        )
+    rows = [{**RETURN, "return_id": "RT1", "quantity": "2"}, {**RETURN, "return_id": "RT2"}]
+    assert _rejects(db, "returns", rows, "returns") == expected
+
+
+def test_file_order_is_the_row_number_saved_at_load(db):
+    """Earlier in the file means a lower source_row_num (part of the bronze primary key, so never a tie),
+    not the order rows were inserted in or the return id. Row 1 (RT9) takes the last unit, row 2 (RT1) is
+    too many, although RT1 was inserted first and sorts first."""
+    cur, make_file, run_id = db
+    file_id = make_file("returns")
+    for row_num, return_id in ((2, "RT1"), (1, "RT9")):  # inserted in reverse
+        cur.execute(
+            "INSERT bronze.returns (run_id, file_id, source_row_num, return_id, order_id, line_number, "
+            "return_date, quantity, reason) VALUES (?, ?, ?, ?, 'SO1', '1', '2026-11-28', '1', 'Damaged')",
+            run_id,
+            file_id,
+            row_num,
+            return_id,
+        )
+    for _ in range(2):  # the same answer every time
+        found = cur.execute(
+            "SELECT source_row_num, rule_code FROM silver.fn_reject_returns(?)", file_id
+        ).fetchall()
+        assert [tuple(r) for r in found] == [(2, "RETURN_QTY_EXCEEDS_SOLD")]
+
+
+def test_more_than_100_returns_of_one_sale_line_in_one_file(db):
+    """The running total is a recursive CTE, one level per return of the same sale line in the same file.
+    SQL Server stops a recursion at 100 levels by default; the function lifts that with
+    OPTION (MAXRECURSION 0) (allowed in a multi-statement function, not in an inline one), so 150 returns of
+    one line still load."""
+    rows = [{**RETURN, "return_id": f"RT{i}"} for i in range(1, 151)]
+    rejects = _rejects(db, "returns", rows, "returns")
+    assert rejects[0] == set()  # the one unit left
+    assert all(r == {"RETURN_QTY_EXCEEDS_SOLD"} for r in rejects[1:])
+
+
 def test_a_return_that_lands_before_its_sale_passes_when_checked_again(db):
     """Late-arriving order (SO00074844: returned on 30 Nov, the sale lands on 2 Dec). The rules look at silver
     as it is when they run, so checking the same file again once the sale is in silver accepts the return."""

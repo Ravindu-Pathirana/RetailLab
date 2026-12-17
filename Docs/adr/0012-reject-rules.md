@@ -117,6 +117,16 @@ The counts were confirmed by an independent Python count over the raw files.
   table variable once, because as an inline function the recursion recomputed them at every step (6
   minutes instead of 27 s for the real data). `RETURN_QTY_EXCEEDS_SOLD` went from 66 to 60 rows; the rows
   rejected are the same, since the 6 returns that changed are rejected for their date anyway.
+  Three properties of the running total, each with an e2e test:
+  - **It starts from earlier days**, not from zero: from the returns silver already holds for the sale
+    line (returns accepted from earlier files). Rejected returns never reach silver, so they count for
+    nothing there either.
+  - **File order is `source_row_num`**, the row number saved at load. It is part of the bronze primary key
+    (`file_id, source_row_num`), so there are no ties and the result is the same on every run.
+  - **No limit of 100 returns.** SQL Server stops a recursive CTE after 100 levels by default. The
+    recursion here is one level per return of the same sale line in the same file (it starts again at
+    every line), and the statement has `OPTION (MAXRECURSION 0)`. That hint is refused inside an inline
+    function or a view, but allowed in a multi-statement function. 150 returns of one line are tested.
 - Rule lookups cost little: the 168,831-line history file is checked in 2.4 s. The whole dataset,
   checked and loaded day by day, takes about 13 s.
 - A new rule means one line in the function plus one row in the catalogue. The unit test fails if
