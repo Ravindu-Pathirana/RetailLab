@@ -92,6 +92,7 @@ def test_audit_schema_has_every_table_the_brief_needs():
         "audit.file_log",
         "audit.dq_error",
         "audit.reconciliation",
+        "audit.silver_load",
         "audit.dq_score",
         "audit.watermark",
     }
