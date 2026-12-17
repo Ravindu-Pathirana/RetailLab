@@ -1,5 +1,6 @@
 """Shared e2e fixtures: the real test database and the real dataset (Tasks 15, 17), and the row-rule helpers
-(Tasks 19, 20): a seeded silver to check hand-made bronze rows against, and a stand-in silver loader."""
+(Tasks 19, 20): a seeded silver to check hand-made bronze rows against, and the silver load day by day
+(Task 22)."""
 
 from __future__ import annotations
 
@@ -183,76 +184,20 @@ def check_rows(db, bronze: str, rows: list[dict], source: str) -> tuple[list[set
 
 
 # ------------------------------------------------------------------------------------------------------
-# A stand-in silver loader, so the rules can be applied to the real dataset day by day.
+# The silver load (Task 22, sql/silver/210): replay the real dataset into silver day by day.
 # ------------------------------------------------------------------------------------------------------
 
 # Silver load order within one business date (ADR 0012): what a row is checked against must load first.
 SOURCE_ORDER = ["store_master", "erp_products", "crm_customers", "pos_sales", "returns"]
-# source -> [(bronze table = clean view suffix, silver table, business key, silver columns from the view)]
-LOADS = {
-    "store_master": [
-        (
-            "store_master",
-            "store",
-            ["store_code"],
-            ["store_code", "store_name", "city", "state", "region", "open_date"],
-        )
-    ],
-    "erp_products": [  # the Categories sheet before the Products sheet of the same file
-        ("erp_category", "category", ["category_code"], ["category_code", "category_name", "department"]),
-        (
-            "erp_product",
-            "product",
-            ["sku"],
-            ["sku", "product_name", "category_code", "unit_cost", "list_price", "is_active"],
-        ),
-    ],
-    "crm_customers": [
-        (
-            "crm_customer",
-            "customer",
-            ["customer_id"],
-            [
-                "customer_id",
-                "first_name",
-                "last_name",
-                "email",
-                "phone",
-                "city",
-                "state",
-                "loyalty_tier",
-                "updated_at_source",
-            ],
-        )
-    ],
-    "pos_sales": [
-        (
-            "pos_sales",
-            "sales_line",
-            ["order_id", "line_number"],
-            [
-                "order_id",
-                "line_number",
-                "order_date",
-                "store_code",
-                "customer_id",
-                "product_sku",
-                "quantity",
-                "unit_price",
-                "discount_pct",
-                "payment_method",
-            ],
-        )
-    ],
-    "returns": [
-        (
-            "returns",
-            "return_line",
-            ["return_id"],
-            ["return_id", "order_id", "line_number", "return_date", "quantity", "reason"],
-        )
-    ],
+# source -> its bronze tables with data rows, in load order (the Categories sheet before the Products sheet)
+SOURCE_TABLES = {
+    "store_master": ["store_master"],
+    "erp_products": ["erp_category", "erp_product"],
+    "crm_customers": ["crm_customer"],
+    "pos_sales": ["pos_sales"],
+    "returns": ["returns"],
 }
+OUTCOMES = ["received", "rejected", "warned", "duplicate", "outdated", "inserted", "updated"]
 
 
 def log_row_rules(cur, file_id: int, bronze: str, run_id: int) -> tuple[int, int]:
@@ -270,48 +215,56 @@ def log_row_rules(cur, file_id: int, bronze: str, run_id: int) -> tuple[int, int
     )
 
 
-def load_valid_rows(cur, file_id: int, bronze: str, silver: str, key: list[str], columns: list[str]) -> None:
-    """A stand-in for the silver load procedures (Task 22), so orphans can be checked on real data: the
-    rows of one file with no REJECT in audit.dq_error go into silver, the last row per key wins, an existing
-    key is replaced."""
-    lineage = ["landing_date", "file_id", "source_row_num", "run_id"]
-    # file_id is inlined, not a parameter: a parameterized SELECT INTO #temp drops the table at once
-    file_id = int(file_id)
-    cur.execute(
-        f"SELECT v.* INTO #valid FROM (SELECT c.*, ROW_NUMBER() OVER (PARTITION BY {', '.join(key)} "
-        f"ORDER BY c.source_row_num DESC) AS rn FROM silver.v_clean_{bronze} AS c "
-        f"WHERE c.file_id = {file_id} "
-        f"AND NOT EXISTS (SELECT 1 FROM audit.dq_error AS e WHERE e.file_id = {file_id} "
-        f"AND e.table_name = '{bronze}' AND e.source_row_num = c.source_row_num "
-        f"AND e.severity = 'REJECT')) AS v WHERE v.rn = 1"
-    )
-    on = " AND ".join(f"t.{k} = v.{k}" for k in key)
-    cur.execute(f"DELETE t FROM silver.{silver} AS t JOIN #valid AS v ON {on}")
-    cols = ", ".join(columns + lineage)
-    cur.execute(f"INSERT silver.{silver} ({cols}) SELECT {cols} FROM #valid")
-    cur.execute("DROP TABLE #valid")
+def load_table(cur, file_id: int, bronze: str, run_id: int, log_rules: bool = True) -> dict[str, int]:
+    """EXEC silver.usp_load_table: log the rules of one bronze table of one file, then load its rows into
+    silver. Returns the row counts by outcome (OUTCOMES)."""
+    row = cur.execute(
+        "SET NOCOUNT ON; DECLARE @r int, @j int, @w int, @d int, @o int, @i int, @u int; "
+        "EXEC silver.usp_load_table ?, ?, ?, ?, @r OUTPUT, @j OUTPUT, @w OUTPUT, @d OUTPUT, @o OUTPUT, "
+        "@i OUTPUT, @u OUTPUT; SELECT @r, @j, @w, @d, @o, @i, @u",
+        file_id,
+        bronze,
+        run_id,
+        int(log_rules),
+    ).fetchone()
+    return dict(zip(OUTCOMES, row, strict=True))
 
 
-def load_day_by_day(cur, run_ids: list[int]) -> tuple[collections.Counter, collections.Counter, dict]:
-    """Every loaded file of the runs, by landing date and in SOURCE_ORDER: log its rejects and warnings to
-    audit.dq_error (before the file is in silver, as the real load must), then load the rest.
-    Returns (findings per (severity, rule) read back from dq_error, rows rejected / warned as the procedure
-    counted them, seconds per bronze table and landing date)."""
+def recheck_late_returns(cur, run_id: int) -> int:
+    """EXEC silver.usp_recheck_late_returns: returns rejected as orphans whose sale has arrived since are
+    checked again; returns how many now passed and were loaded."""
+    return cur.execute(
+        "SET NOCOUNT ON; DECLARE @n int; EXEC silver.usp_recheck_late_returns ?, @n OUTPUT; SELECT @n", run_id
+    ).fetchone()[0]
+
+
+def load_day_by_day(cur, run_ids: list[int]) -> tuple[collections.Counter, dict, dict]:
+    """Every loaded file of the runs into silver, by landing date and in SOURCE_ORDER, the way the pipeline
+    will (Task 67): per date the stores, products, customers and sales, then the late returns are checked
+    again, then the day's returns.
+    Returns (findings per (severity, rule) read back from dq_error, row counts per bronze table by outcome
+    plus "late_loaded" under "returns", seconds per bronze table and landing date)."""
     runs = ", ".join(str(int(r)) for r in run_ids)
     files = cur.execute(
         f"SELECT file_id, run_id, source_name, landing_date FROM audit.file_log "
         f"WHERE status = 'LOADED' AND run_id IN ({runs})"
     ).fetchall()
     files.sort(key=lambda f: (f.landing_date, SOURCE_ORDER.index(f.source_name), f.file_id))
-    rows: collections.Counter = collections.Counter()
+    counts: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     timings = {}
-    for f in files:
-        for bronze, silver, key, columns in LOADS[f.source_name]:
-            started = time.perf_counter()
-            rejected, warned = log_row_rules(cur, f.file_id, bronze, f.run_id)
-            timings[f"{bronze} {f.landing_date}"] = round(time.perf_counter() - started, 2)
-            rows.update(rejected=rejected, warned=warned)
-            load_valid_rows(cur, f.file_id, bronze, silver, key, columns)
+    for landing_date in sorted({f.landing_date for f in files}):
+        day = [f for f in files if f.landing_date == landing_date]
+        rechecked = False
+        for f in day + [None]:  # None: after the last file, if the day had no returns file
+            if not rechecked and (f is None or f.source_name == "returns"):
+                counts["returns"]["late_loaded"] += recheck_late_returns(cur, day[0].run_id)
+                rechecked = True
+            if f is None:
+                break
+            for bronze in SOURCE_TABLES[f.source_name]:
+                started = time.perf_counter()
+                counts[bronze].update(load_table(cur, f.file_id, bronze, f.run_id))
+                timings[f"{bronze} {f.landing_date}"] = round(time.perf_counter() - started, 2)
     findings = collections.Counter(
         {
             (r.severity, r.rule_code): r.n
@@ -321,4 +274,4 @@ def load_day_by_day(cur, run_ids: list[int]) -> tuple[collections.Counter, colle
             )
         }
     )
-    return findings, rows, timings
+    return findings, dict(counts), timings

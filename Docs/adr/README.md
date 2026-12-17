@@ -20,6 +20,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0012 | [Reject rules: one function per source, a rule catalogue, and orphans checked against silver](0012-reject-rules.md) | Proposed |
 | 0013 | [Warning rules: the row loads, flagged; only rows that load are warned](0013-warning-rules.md) | Proposed |
 | 0014 | [Logging rejected rows: one procedure per file and table, findings replaced on a re-run](0014-dq-error-logging.md) | Proposed |
+| 0015 | [Silver load: one row per key, the latest landing date wins, every row counted once](0015-silver-load-duplicates-and-corrections.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 

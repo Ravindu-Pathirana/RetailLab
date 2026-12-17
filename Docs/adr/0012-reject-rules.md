@@ -81,8 +81,10 @@ caught *before* the insert, with a reason, for `audit.dq_error` (Task 21) and fo
    the data (for `SO00074844` and `SO00074942`) land on 30 Nov and 1 Dec, but their sales are
    late-arriving orders that land on 2 and 3 Dec. Because the function looks at silver as it is when it
    runs, running it again on the earlier file accepts them. The silver load (Task 22) must therefore
-   re-check rows rejected only as `RETURN_ORDER_ORPHAN` on later runs (for example, for 7 landing days),
-   so "late-arriving orders are loaded correctly whenever they arrive".
+   re-check rows rejected only as `RETURN_ORDER_ORPHAN` on later runs,
+   so "late-arriving orders are loaded correctly whenever they arrive". Done by
+   `silver.usp_recheck_late_returns` (ADR 0015): every run, only those rows, and only once their sale line
+   is in silver.
 
 ## Consequences
 
@@ -99,8 +101,8 @@ Real data (all 28 files, loaded day by day in the order above):
 | `SALES_PRODUCT_ORPHAN` | 4 | `SKU-99999`, `SKU-12345`, `SKU-00000` |
 | `PRODUCT_CATEGORY_ORPHAN` | 1 | `XXX` |
 | `RETURN_DATE_INVALID` | 7 | `yesterday` |
-| `RETURN_ORDER_ORPHAN` | 39 | 7 × `SO99999999`, 29 for sale lines that were themselves rejected, 3 late-arriving orders (decision 8) |
-| `RETURN_QTY_EXCEEDS_SOLD` | 60 | 7 more than sold on their own, 53 together with earlier accepted returns (66 before the fix of 2026-12-17) |
+| `RETURN_ORDER_ORPHAN` | 36 | 7 × `SO99999999`, 29 for sale lines that were themselves rejected (39 until the 3 late-arriving orders of decision 8 were re-checked, Task 22) |
+| `RETURN_QTY_EXCEEDS_SOLD` | 61 | 7 more than sold on their own, 54 together with earlier accepted returns (66 before the fix of 2026-12-17; 60 before Task 22 loaded a late return, ADR 0015) |
 
 The counts were confirmed by an independent Python count over the raw files.
 

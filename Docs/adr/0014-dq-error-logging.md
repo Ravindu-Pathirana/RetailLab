@@ -68,19 +68,19 @@ NOT NULL. Nothing wrote the table before, so an upgrade block adds the columns t
 
 ## Consequences
 
-Real data (all 28 files, logged day by day in load order): 2,042 REJECT findings on 2,038 rows, and 61
+Real data (all 28 files, logged day by day in load order): 2,040 REJECT findings on 2,036 rows, and 61
 WARN findings on 61 rows. The per-rule counts are the ones in ADR 0012 and 0013. (2,048 findings when this
-ADR was written; the return fix below removed 6.)
+ADR was written; the return fix below removed 6, and the late-return re-check of Task 22, ADR 0015, 2 more.)
 
 - **Call order.** The procedure must run per table, in the silver load order, **before** that table's rows
   of the file are written to silver, because the rules read silver as it is.
 - **Returns cannot be re-checked as a whole file.** Calling the procedure again for a returns file whose
   rows are already in silver would count those returns twice ("earlier returns" plus this file's running
   total). The Task 22 re-check of late-arriving orders must therefore only re-check the rows rejected as
-  `RETURN_ORDER_ORPHAN`, not the whole file.
+  `RETURN_ORDER_ORPHAN`, not the whole file. It does (`silver.usp_recheck_late_returns`, ADR 0015).
 - **Returns in the same file (fixed on 2026-12-17).** Logging showed that the running total of a sale
   line's returns in one file also counted returns that were themselves rejected. Each `yesterday` return
   (`RTyyyymmdd9003`) follows a too-big return of the same line (`…9002`, 6–7 units), so 7 rows also got
   `RETURN_QTY_EXCEEDS_SOLD`. Now only accepted returns count (ADR 0012, last consequence), and 1 of the 7 is
   still over: `RT202612039003`, whose 1 sold unit was already returned on 29 Nov.
-- Logging adds little time: the whole dataset is logged and loaded day by day in about 27 s.
+- Logging adds little time: the whole dataset is logged and loaded day by day in about 17–27 s.
