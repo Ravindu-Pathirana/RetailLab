@@ -16,6 +16,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0008 | [A run is one business date; a replay goes oldest first and stops at a failed day](0008-run-per-day-and-replay-order.md) | Accepted |
 | 0009 | [Silver tables: current state, business key as primary key, rules as constraints](0009-silver-table-design.md) | Proposed |
 | 0010 | [Cleaning rules: inline functions, a standard-value table, and one clean view per bronze table](0010-cleaning-rules.md) | Proposed |
+| 0011 | [Dates: exactly three formats, day first, everything else rejected](0011-date-format-rule.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
@@ -23,4 +24,3 @@ Decisions the brief will push you to make next (candidates for 0007+):
 - Where alerts come from (Python SMTP vs. Database Mail)
 - Indexing for the 0.5M-row monthly query (columnstore vs. rowstore)
 - Power BI storage mode (Import vs. DirectQuery)
-- Date parsing rules for the three accepted formats
