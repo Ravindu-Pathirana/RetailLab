@@ -66,7 +66,11 @@ def test_db(env, monkeypatch):
     try:
         conn.rollback()
         cur = conn.cursor()
-        # gold facts of every run first: a fact of an older run can point at a dimension row of a newer one
+        # gold facts of every run first: a fact of an older run can point at a dimension row of a newer one;
+        # returns before sales: a return of a newer run points at a sale line of an older one
+        for run_id in run_ids:
+            cur.execute("UPDATE gold.fact_returns SET updated_run_id = NULL WHERE updated_run_id = ?", run_id)
+            cur.execute("DELETE gold.fact_returns WHERE inserted_run_id = ?", run_id)
         for run_id in run_ids:
             cur.execute("UPDATE gold.fact_sales SET updated_run_id = NULL WHERE updated_run_id = ?", run_id)
             cur.execute("DELETE gold.fact_sales WHERE inserted_run_id = ?", run_id)
@@ -298,6 +302,17 @@ def load_fact_sales(cur, run_id: int) -> tuple[int, int]:
         cur.execute(
             "SET NOCOUNT ON; DECLARE @i int, @u int; "
             "EXEC gold.usp_load_fact_sales ?, @i OUTPUT, @u OUTPUT; SELECT @i, @u",
+            run_id,
+        ).fetchone()
+    )
+
+
+def load_fact_returns(cur, run_id: int) -> tuple[int, int]:
+    """gold.usp_load_fact_returns for the run: (return lines inserted, return lines updated)."""
+    return tuple(
+        cur.execute(
+            "SET NOCOUNT ON; DECLARE @i int, @u int; "
+            "EXEC gold.usp_load_fact_returns ?, @i OUTPUT, @u OUTPUT; SELECT @i, @u",
             run_id,
         ).fetchone()
     )

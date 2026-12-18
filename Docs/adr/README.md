@@ -29,6 +29,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0021 | [Product dimension: SCD Type 2 versions from the landing date, first version open to the past](0021-product-dimension-scd2.md) | Proposed |
 | 0022 | [Customer dimension: SCD Type 2 for tier and address, inferred members for late-arriving customers](0022-customer-dimension-scd2-inferred-members.md) | Proposed |
 | 0023 | [Sales fact: one row per order line, version keys, amounts stored, upsert by silver row hash](0023-sales-fact.md) | Proposed |
+| 0024 | [Returns fact: one row per return line, keys of the returned sale line, returned value stored](0024-returns-fact.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
