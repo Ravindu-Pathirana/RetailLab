@@ -2,7 +2,7 @@
 --   gold.dim_date      done: sql/gold/300_dim_date.sql (Task 26, ADR 0019)
 --   gold.dim_store     done: sql/gold/301_dim_store.sql, SCD Type 1 (Task 27, ADR 0020)
 --   gold.dim_product   done: sql/gold/302_dim_product.sql, SCD Type 2 (Task 28, ADR 0021)
---   gold.dim_customer  SCD Type 2 (loyalty tier, city/state changes create a new version)
---                      + an "Unknown / late-arriving" handling strategy, + a walk-in member
+--   gold.dim_customer  done: sql/gold/303_dim_customer.sql, SCD Type 2 + inferred members (Task 29, ADR 0022)
+--                      still to do: a walk-in member (Task 32)
 -- Common SCD2 columns: <entity>_key (surrogate, IDENTITY), business key, attributes,
 --   valid_from date, valid_to date (9999-12-31 for current), is_current bit, row_hash.

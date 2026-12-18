@@ -85,6 +85,8 @@ def test_db(env, monkeypatch):
             cur.execute("DELETE gold.dim_store WHERE inserted_run_id = ?", run_id)
             cur.execute("UPDATE gold.dim_product SET updated_run_id = NULL WHERE updated_run_id = ?", run_id)
             cur.execute("DELETE gold.dim_product WHERE inserted_run_id = ?", run_id)
+            cur.execute("UPDATE gold.dim_customer SET updated_run_id = NULL WHERE updated_run_id = ?", run_id)
+            cur.execute("DELETE gold.dim_customer WHERE inserted_run_id = ?", run_id)
             cur.execute("DELETE audit.etl_run WHERE run_id = ?", run_id)
         conn.commit()
     except Exception:
@@ -284,6 +286,20 @@ def load_dim_product(cur, run_id: int) -> tuple[int, int, int]:
             run_id,
         ).fetchone()
     )
+
+
+CUSTOMER_LOAD = ["inserted", "new_versions", "updated", "inferred", "completed"]
+
+
+def load_dim_customer(cur, run_id: int) -> dict[str, int]:
+    """gold.usp_load_dim_customer for the run: its counts by CUSTOMER_LOAD name."""
+    row = cur.execute(
+        "SET NOCOUNT ON; DECLARE @i int, @v int, @u int, @f int, @c int; "
+        "EXEC gold.usp_load_dim_customer ?, @i OUTPUT, @v OUTPUT, @u OUTPUT, @f OUTPUT, @c OUTPUT; "
+        "SELECT @i, @v, @u, @f, @c",
+        run_id,
+    ).fetchone()
+    return dict(zip(CUSTOMER_LOAD, row, strict=True))
 
 
 def load_day_by_day(cur, run_ids: list[int], after_day=None) -> tuple[collections.Counter, dict, dict]:
