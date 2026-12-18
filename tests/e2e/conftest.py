@@ -83,6 +83,8 @@ def test_db(env, monkeypatch):
             # gold dimensions point at the run that inserted / last updated a row
             cur.execute("UPDATE gold.dim_store SET updated_run_id = NULL WHERE updated_run_id = ?", run_id)
             cur.execute("DELETE gold.dim_store WHERE inserted_run_id = ?", run_id)
+            cur.execute("UPDATE gold.dim_product SET updated_run_id = NULL WHERE updated_run_id = ?", run_id)
+            cur.execute("DELETE gold.dim_product WHERE inserted_run_id = ?", run_id)
             cur.execute("DELETE audit.etl_run WHERE run_id = ?", run_id)
         conn.commit()
     except Exception:
@@ -268,6 +270,17 @@ def load_dim_store(cur, run_id: int) -> tuple[int, int]:
         cur.execute(
             "SET NOCOUNT ON; DECLARE @i int, @u int; "
             "EXEC gold.usp_load_dim_store ?, @i OUTPUT, @u OUTPUT; SELECT @i, @u",
+            run_id,
+        ).fetchone()
+    )
+
+
+def load_dim_product(cur, run_id: int) -> tuple[int, int, int]:
+    """gold.usp_load_dim_product for the run: (products inserted, new versions, versions updated in place)."""
+    return tuple(
+        cur.execute(
+            "SET NOCOUNT ON; DECLARE @i int, @v int, @u int; "
+            "EXEC gold.usp_load_dim_product ?, @i OUTPUT, @v OUTPUT, @u OUTPUT; SELECT @i, @v, @u",
             run_id,
         ).fetchone()
     )

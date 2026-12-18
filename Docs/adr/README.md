@@ -26,6 +26,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0018 | [Testing the SQL rules: behaviour against SQL Server, completeness in CI](0018-testing-sql-rules.md) | Proposed |
 | 0019 | [Date dimension: whole years sized from the data, yyyymmdd key, settings-independent values](0019-date-dimension.md) | Proposed |
 | 0020 | [Store dimension: SCD Type 1 with a surrogate key, changes found by silver's row hash](0020-store-dimension-scd1.md) | Proposed |
+| 0021 | [Product dimension: SCD Type 2 versions from the landing date, first version open to the past](0021-product-dimension-scd2.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 

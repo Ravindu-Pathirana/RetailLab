@@ -69,3 +69,44 @@ The stores. Built by `sql/gold/301_dim_store.sql` (Task 27, ADR 0020).
 | `updated_run_id` | int | The run that last changed it; empty if never changed. | 4 |
 | `inserted_at` | datetime2(3) | When the row was added. | 2026-12-18 10:41:07.123 |
 | `updated_at` | datetime2(3) | When the row was last changed; empty if never changed. | 2026-12-18 10:41:09.456 |
+
+## gold.dim_product
+
+The products, with history. Built by `sql/gold/302_dim_product.sql` (Task 28, ADR 0021).
+
+- **Grain:** one row per version of a product (`sku`).
+- **Key:** `product_key`, a surrogate int that facts store. `sku` + `version_number` is unique, and so is
+  `sku` + `valid_from`; a SKU has one current version.
+- **History:** SCD Type 2. A change of name, category, unit cost, list price or active flag closes the current
+  version the day before the change's landing date and opens a new version on that date. A sale finds its
+  version with `order_date BETWEEN valid_from AND valid_to`, so cost of sales uses the unit cost valid on the
+  order date. The first version of every product is valid from 1900-01-01: sales before Day 0 (and late sales
+  dated before a product's first file) link to the first known version; no earlier history is invented.
+- **Category name and department** are Type 1: renaming a category overwrites every version in it. A move to
+  another category is Type 2.
+- **Load:** `gold.usp_load_dim_product @run_id` writes only new and changed products (silver's `row_hash`
+  against the current version's `source_row_hash`). A second change on the same landing date overwrites that
+  day's version. A product is never deleted.
+- With the provided data: 144 products on Day 0; on 29 Nov 3 new products and 14 new versions (10 price
+  changes, 2 moves from Snacks to Bakery, 2 deactivated), so 161 rows, 147 current.
+
+| Column | Type | Meaning | Example (SKU-10038, version 2) |
+| --- | --- | --- | --- |
+| `product_key` | int | Surrogate key of the version. Fact tables store this. | 146 |
+| `sku` | varchar(20) | Business key from the ERP. | SKU-10038 |
+| `version_number` | int | 1 for the first known version, then 2, 3, ... | 2 |
+| `product_name` | nvarchar(200) | Product name (not unique across SKUs). | Silverleaf Whole Milk 2-Pack |
+| `category_code` | varchar(20) | Category of this version. | DAI |
+| `category_name` | nvarchar(200) | Category name, current (Type 1). | Dairy |
+| `department` | nvarchar(200) | Department of the category, current (Type 1). | Fresh |
+| `unit_cost` | decimal(10,2) | Cost per unit in this version: cost of sales = quantity × unit cost. | 4.84 |
+| `list_price` | decimal(10,2) | List price in this version (sales carry their own unit price). | 7.61 |
+| `is_active` | bit | 0 once the ERP marks the product inactive. | 1 |
+| `valid_from` | date | First day of this version; 1900-01-01 for version 1. | 2026-11-29 |
+| `valid_to` | date | Last day of this version; 9999-12-31 while current. | 9999-12-31 |
+| `is_current` | bit | 1 for the version in force now. | 1 |
+| `source_row_hash` | binary(32) | `silver.product.row_hash` of this version; used to find changes. | 0x9C04... |
+| `inserted_run_id` | int | The run (`audit.etl_run`) that created this version. | 3 |
+| `updated_run_id` | int | The run that last changed this row (closed it, or a Type 1 change); empty if never. | |
+| `inserted_at` | datetime2(3) | When the row was created. | 2026-12-18 11:02:15.310 |
+| `updated_at` | datetime2(3) | When the row was last changed; empty if never. | |

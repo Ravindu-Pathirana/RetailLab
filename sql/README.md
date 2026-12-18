@@ -12,7 +12,7 @@ Run in file-name order to rebuild `RetailDW` on an empty server:
 | `audit` | `etl_run`, `file_log`, `step_log`, `dq_rule`, `dq_error`, `dq_score`, `watermark`, `silver_load`, `reconciliation` (`010`); views `v_run_summary`, `v_run_log`, `v_schema_drift`, `v_dq_error`, `v_dq_score` (`020`); DQ score `usp_score_run` (`030`, ADR 0017) |
 | `bronze` | One table per source, every column NVARCHAR, exactly as delivered (`100`); view `audit.v_bronze_row_counts` (`110`) |
 | `silver` | One table per business entity, primary key = business key, typed, standard codes enforced by CHECK constraints, lineage + `row_hash` on every row (`200`, ADR 0009); cleaning rules: functions `fn_clean_text`/`fn_clean_code`/`fn_clean_amount`, date parser `fn_parse_date`/`fn_parse_timestamp`, table `standard_value`, views `v_clean_<bronze table>` (`205`, ADR 0010, 0011); reject rules `fn_reject_<bronze table>(@file_id)` and their catalogue `audit.dq_rule` (`207`, ADR 0012); warning rules `fn_warn_<bronze table>(@file_id)`, same catalogue, severity WARN (`208`, ADR 0013); `usp_log_row_rules` writes both to `audit.dq_error` (`209`, ADR 0014); load: `usp_load_table` loads one bronze table of one file (duplicates removed, corrections applied, every row counted) and `usp_recheck_late_returns` loads returns whose sale arrived after them (`210`, ADR 0015); reconciliation per source per run: `audit.usp_reconcile_run` (`220`, ADR 0016) |
-| `gold` | Star schema: calendar `dim_date`, filled by `usp_load_dim_date` / `usp_fill_dim_date` (`300_dim_date`, ADR 0019); stores `dim_store`, SCD Type 1, loaded by `usp_load_dim_store` (`301_dim_store`, ADR 0020); dimensions (SCD2 for product/customer), facts, views for Power BI |
+| `gold` | Star schema: calendar `dim_date`, filled by `usp_load_dim_date` / `usp_fill_dim_date` (`300_dim_date`, ADR 0019); stores `dim_store`, SCD Type 1, loaded by `usp_load_dim_store` (`301_dim_store`, ADR 0020); products `dim_product`, SCD Type 2, loaded by `usp_load_dim_product` (`302_dim_product`, ADR 0021); customer dimension (SCD2), facts, views for Power BI |
 
 Rules of thumb:
 
@@ -178,4 +178,25 @@ EXEC gold.usp_load_dim_store @run_id = 7, @rows_inserted = @inserted OUTPUT, @ro
 SELECT store_key, store_code, store_name, city, state, region, open_date, inserted_run_id, updated_run_id
 FROM gold.dim_store
 ORDER BY store_code;
+```
+
+## Products (gold.dim_product)
+
+One row per version of a product, Type 2 (requirement 4.2, ADR 0021). A change closes the current version
+the day before its landing date and opens a new one on it; the first version is valid from 1900-01-01.
+A sale finds its version by order date.
+
+```sql
+DECLARE @inserted int, @versions int, @updated int;
+EXEC gold.usp_load_dim_product @run_id = 7, @rows_inserted = @inserted OUTPUT,
+     @rows_new_versions = @versions OUTPUT, @rows_updated = @updated OUTPUT;
+
+-- The history of one product
+SELECT version_number, category_code, unit_cost, list_price, is_active, valid_from, valid_to, is_current
+FROM gold.dim_product WHERE sku = 'SKU-10038' ORDER BY version_number;
+
+-- The version of each sale (the fact load's lookup): every sale finds exactly one
+SELECT s.order_id, s.line_number, s.order_date, d.product_key, d.unit_cost
+FROM silver.sales_line AS s
+JOIN gold.dim_product AS d ON d.sku = s.product_sku AND s.order_date BETWEEN d.valid_from AND d.valid_to;
 ```
