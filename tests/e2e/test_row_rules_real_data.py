@@ -1,5 +1,6 @@
 """The whole real dataset through the row rules, the silver load, reconciliation and the DQ score
-(Tasks 19-24, ADR 0012-0017), and the calendar gold.dim_date sized from it (Task 26, ADR 0019).
+(Tasks 19-24, ADR 0012-0017), the calendar gold.dim_date sized from it (Task 26, ADR 0019) and
+gold.dim_store loaded at the end of each day (Task 27, ADR 0020).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
 the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
@@ -23,10 +24,12 @@ from tests.e2e.conftest import (
     SOURCE_TABLES,
     copy_dataset,
     load_day_by_day,
+    load_dim_store,
     needs_dataset,
     reconcile_run,
     score_run,
 )
+from tests.e2e.test_dim_store import differences as dim_store_differences
 
 pytestmark = pytest.mark.e2e
 
@@ -196,7 +199,17 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
     assert code == 0
     cur = conn.cursor()
     try:
-        findings, loads, _ = load_day_by_day(cur, run_ids)
+        store_days = {}  # gold.dim_store after each day (Task 27): (stores, inserted, updated, STR005)
+
+        def gold_store(landing_date, run_id):
+            inserted, updated = load_dim_store(cur, run_id)
+            atlanta = cur.execute(
+                "SELECT (SELECT COUNT(*) FROM gold.dim_store), store_key, store_name FROM gold.dim_store "
+                "WHERE store_code = 'STR005'"
+            ).fetchone()
+            store_days[str(landing_date)] = (atlanta[0], inserted, updated, atlanta[1], atlanta[2])
+
+        findings, loads, _ = load_day_by_day(cur, run_ids, after_day=gold_store)
         runs = ", ".join(str(r) for r in run_ids)
         unbalanced = sum(reconcile_run(cur, run_id) for run_id in run_ids)
         reconciled = cur.execute(
@@ -242,6 +255,11 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
             "(SELECT COUNT(*) FROM silver.return_line AS r WHERE NOT EXISTS "
             "(SELECT 1 FROM gold.dim_date AS d WHERE d.calendar_date = r.return_date)) FROM gold.dim_date"
         ).fetchone()
+        store_differences = dim_store_differences(cur)
+        denver = cur.execute(
+            "SELECT store_name, city, state, region, open_date FROM gold.dim_store "
+            "WHERE store_code = 'STR013'"
+        ).fetchone()
     finally:
         conn.rollback()  # the silver and dq_error rows were only needed for this check
 
@@ -284,3 +302,19 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
     first, last, days, undated = calendar
     assert first == date(2023, 1, 1) and last >= date(2027, 12, 31)
     assert (days, undated) == ((last - first).days + 1, 0)
+    # the stores (Task 27): loaded at the end of each day. 12 stores on Day 0; on 30 Nov the store master
+    # renames STR005 (overwritten in place: same key) and adds Denver; on the other days nothing is touched
+    atlanta_key = store_days["2026-11-27"][3]
+    old, new = "BrightMart Atlanta", "BrightMart Atlanta Midtown"
+    assert store_days == {
+        "2026-11-27": (12, 12, 0, atlanta_key, old),
+        "2026-11-28": (12, 0, 0, atlanta_key, old),
+        "2026-11-29": (12, 0, 0, atlanta_key, old),
+        "2026-11-30": (13, 1, 1, atlanta_key, new),
+        "2026-12-01": (13, 0, 0, atlanta_key, new),
+        "2026-12-02": (13, 0, 0, atlanta_key, new),
+        "2026-12-03": (13, 0, 0, atlanta_key, new),
+        "2026-12-04": (13, 0, 0, atlanta_key, new),
+    }
+    assert store_differences == 0  # every store as silver holds it
+    assert tuple(denver) == ("BrightMart Denver", "Denver", "CO", "West", date(2026, 11, 30))
