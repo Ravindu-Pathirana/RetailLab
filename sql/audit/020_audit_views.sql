@@ -137,3 +137,23 @@ FROM audit.dq_error AS e
 JOIN audit.file_log AS f ON f.file_id = e.file_id
 JOIN audit.dq_rule AS r ON r.rule_code = e.rule_code;
 GO
+
+-- Data-quality score per source per run (Task 24, requirement 3.4, ADR 0017), with the run's date, for the
+-- report's pipeline-health page ("what is each source's data-quality score?") and the low-score alert.
+CREATE OR ALTER VIEW audit.v_dq_score
+AS
+SELECT s.run_id,
+       e.as_of_date,
+       e.status           AS run_status,
+       s.source_name,
+       s.rows_checked,
+       s.rows_rejected,
+       s.rows_warned,
+       s.files_rejected,
+       s.score,
+       s.threshold,
+       s.is_below_threshold,
+       s.computed_at
+FROM audit.dq_score AS s
+JOIN audit.etl_run AS e ON e.run_id = s.run_id;
+GO

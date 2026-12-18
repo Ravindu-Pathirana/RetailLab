@@ -9,7 +9,7 @@ Run in file-name order to rebuild `RetailDW` on an empty server:
 | Folder | What lives here |
 | --- | --- |
 | `00_setup` | Database and schemas |
-| `audit` | `etl_run`, `file_log`, `step_log`, `dq_rule`, `dq_error`, `dq_score`, `watermark`, `silver_load`, `reconciliation` (`010`); views `v_run_summary`, `v_run_log`, `v_schema_drift`, `v_dq_error` (`020`) |
+| `audit` | `etl_run`, `file_log`, `step_log`, `dq_rule`, `dq_error`, `dq_score`, `watermark`, `silver_load`, `reconciliation` (`010`); views `v_run_summary`, `v_run_log`, `v_schema_drift`, `v_dq_error`, `v_dq_score` (`020`); DQ score `usp_score_run` (`030`, ADR 0017) |
 | `bronze` | One table per source, every column NVARCHAR, exactly as delivered (`100`); view `audit.v_bronze_row_counts` (`110`) |
 | `silver` | One table per business entity, primary key = business key, typed, standard codes enforced by CHECK constraints, lineage + `row_hash` on every row (`200`, ADR 0009); cleaning rules: functions `fn_clean_text`/`fn_clean_code`/`fn_clean_amount`, date parser `fn_parse_date`/`fn_parse_timestamp`, table `standard_value`, views `v_clean_<bronze table>` (`205`, ADR 0010, 0011); reject rules `fn_reject_<bronze table>(@file_id)` and their catalogue `audit.dq_rule` (`207`, ADR 0012); warning rules `fn_warn_<bronze table>(@file_id)`, same catalogue, severity WARN (`208`, ADR 0013); `usp_log_row_rules` writes both to `audit.dq_error` (`209`, ADR 0014); load: `usp_load_table` loads one bronze table of one file (duplicates removed, corrections applied, every row counted) and `usp_recheck_late_returns` loads returns whose sale arrived after them (`210`, ADR 0015); reconciliation per source per run: `audit.usp_reconcile_run` (`220`, ADR 0016) |
 | `gold` | Star schema: dimensions (SCD2 for product/customer), facts, views for Power BI |
@@ -121,4 +121,29 @@ FROM audit.silver_load AS l
 JOIN audit.file_log AS f ON f.file_id = l.file_id
 WHERE l.run_id = 7
 ORDER BY f.source_name, l.table_name;
+```
+
+## Data-quality score
+
+Per source per run (requirement 3.4, ADR 0017): `(rows_checked - rows_rejected - 0.5 * rows_warned) /
+rows_checked`, from the run's reconciliation; 0 when every file of the source was rejected whole. Call it
+after `audit.usp_reconcile_run`, with the threshold from `DQ_SCORE_ALERT_THRESHOLD`:
+
+```sql
+DECLARE @below int;
+EXEC audit.usp_score_run @run_id = 7, @threshold = 0.95, @sources_below = @below OUTPUT;  -- sources to alert
+
+-- Scores per day and source (the report page)
+SELECT as_of_date, source_name, rows_checked, rows_rejected, rows_warned, files_rejected, score, threshold,
+       is_below_threshold
+FROM audit.v_dq_score
+ORDER BY as_of_date, source_name;
+
+-- Low scores, with the rules behind them
+SELECT s.as_of_date, s.source_name, s.score, e.rule_code, COUNT(*) AS findings
+FROM audit.v_dq_score AS s
+JOIN audit.v_dq_error AS e ON e.run_id = s.run_id AND e.source_name = s.source_name
+WHERE s.is_below_threshold = 1
+GROUP BY s.as_of_date, s.source_name, s.score, e.rule_code
+ORDER BY s.as_of_date, s.source_name, findings DESC;
 ```

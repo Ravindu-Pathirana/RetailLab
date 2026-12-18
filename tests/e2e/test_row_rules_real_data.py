@@ -1,22 +1,31 @@
-"""The whole real dataset through the row rules, the silver load and reconciliation (Tasks 19-23,
-ADR 0012-0016).
+"""The whole real dataset through the row rules, the silver load, reconciliation and the DQ score
+(Tasks 19-24, ADR 0012-0017).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
 the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
 file to audit.dq_error, then loads the rest (duplicates removed, corrections applied), and
 silver.usp_recheck_late_returns loads returns whose sale arrived after them; then every run is reconciled
-(audit.usp_reconcile_run). About 30 s; skipped without a dataset.
+(audit.usp_reconcile_run) and scored (audit.usp_score_run). About 30 s; skipped without a dataset.
 
 Run locally: pytest -m e2e tests/e2e/test_row_rules_real_data.py
 """
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 from brightmart import pipeline
 from brightmart.config import load_settings
-from tests.e2e.conftest import SOURCE_TABLES, copy_dataset, load_day_by_day, needs_dataset, reconcile_run
+from tests.e2e.conftest import (
+    SOURCE_TABLES,
+    copy_dataset,
+    load_day_by_day,
+    needs_dataset,
+    reconcile_run,
+    score_run,
+)
 
 pytestmark = pytest.mark.e2e
 
@@ -85,6 +94,26 @@ REAL_DATA_LOAD = {
         updated=0,
         late_loaded=3,
     ),
+}
+
+# The DQ score per source per run (Task 24, ADR 0017): (rows - rejected - 0.5 x warned) / rows, 4 decimals.
+# The returns score low every day after Day 0 (orphans and returns of more than was sold: 6-15 of ~85
+# rows), so with the default threshold of 0.95 they alert on 7 runs; everything else stays above it.
+REAL_DATA_SCORES = {
+    "2026-11-27": dict(
+        store_master="1.0000",
+        erp_products="0.9935",
+        crm_customers="0.9884",
+        pos_sales="0.9887",
+        returns="0.9910",
+    ),
+    "2026-11-28": dict(crm_customers="1.0000", pos_sales="0.9930", returns="0.9146"),
+    "2026-11-29": dict(erp_products="1.0000", crm_customers="0.9844", pos_sales="1.0000", returns="0.9286"),
+    "2026-11-30": dict(store_master="1.0000", crm_customers="1.0000", pos_sales="1.0000", returns="0.8721"),
+    "2026-12-01": dict(crm_customers="1.0000", pos_sales="0.9545", returns="0.8372"),
+    "2026-12-02": dict(crm_customers="1.0000", pos_sales="1.0000", returns="0.8256"),
+    "2026-12-03": dict(crm_customers="0.9878", pos_sales="0.9876", returns="0.8471"),
+    "2026-12-04": dict(crm_customers="0.9857", pos_sales="0.9940", returns="0.8235"),
 }
 SILVER_ROWS = {
     "store": 13,
@@ -158,7 +187,7 @@ def _silver_check(cur, bronze: str) -> tuple[int, int, int]:
 
 
 @needs_dataset
-def test_real_data_rules_silver_load_and_reconciliation(test_db, env):
+def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
     conn, run_ids = test_db
     copy_dataset(env)
     code, days = pipeline.run_all(load_settings(), trigger="TEST")
@@ -176,6 +205,10 @@ def test_real_data_rules_silver_load_and_reconciliation(test_db, env):
             "SUM(rows_updated) AS updated, SUM(rows_warned) AS warned, SUM(rows_late_loaded) AS late_loaded, "
             "SUM(rows_unexplained) AS unexplained "
             f"FROM audit.reconciliation WHERE run_id IN ({runs}) GROUP BY source_name"
+        ).fetchall()
+        below = sum(score_run(cur, run_id, 0.95) for run_id in run_ids)
+        scored = cur.execute(
+            f"SELECT as_of_date, source_name, score FROM audit.v_dq_score WHERE run_id IN ({runs})"
         ).fetchall()
         files = dict(
             cur.execute(
@@ -223,6 +256,13 @@ def test_real_data_rules_silver_load_and_reconciliation(test_db, env):
         assert {k: getattr(r, k) for k in total} == total, r.source_name
         assert (r.files, r.unexplained) == (files[r.source_name], 0), r.source_name
     assert {r.source_name for r in reconciled} == set(SOURCE_TABLES)
+    # the DQ score (Task 24, ADR 0017)
+    found_scores: dict[str, dict[str, Decimal]] = {}
+    for r in scored:
+        found_scores.setdefault(str(r.as_of_date), {})[r.source_name] = r.score
+    expected_scores = {d: {k: Decimal(v) for k, v in s.items()} for d, s in REAL_DATA_SCORES.items()}
+    assert found_scores == expected_scores
+    assert below == 7
     for bronze, (latest, silver_rows, different) in checks.items():
         assert latest == silver_rows == SILVER_ROWS[SILVER[bronze][0]], bronze
         assert different == 0, bronze

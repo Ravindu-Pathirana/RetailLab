@@ -266,16 +266,19 @@ CREATE TABLE audit.reconciliation (
 );
 GO
 
--- DQ score (3.4), one row per source per run, shown in the report;
--- a score below DQ_SCORE_ALERT_THRESHOLD sends an alert. How the score is computed from the counts
--- is decided in the DQ-score task; the counts are stored so the score can always be explained.
+-- DQ score (3.4, Task 24, ADR 0017), one row per source per run, shown in the report; a score below
+-- DQ_SCORE_ALERT_THRESHOLD sends an alert. Written by audit.usp_score_run (sql/audit/030) from
+-- audit.reconciliation: score = (rows_checked - rows_rejected - 0.5 * rows_warned) / rows_checked,
+-- rounded to 4 decimals; 0 when every file of the source was rejected whole. The counts are stored so the
+-- score can always be explained.
 IF OBJECT_ID(N'audit.dq_score') IS NULL
 CREATE TABLE audit.dq_score (
     run_id          int          NOT NULL CONSTRAINT FK_audit_dq_score_run REFERENCES audit.etl_run (run_id),
     source_name     varchar(50)  NOT NULL,
-    rows_checked    int          NOT NULL,
+    rows_checked    int          NOT NULL,           -- rows received (reconciliation)
     rows_rejected   int          NOT NULL,
     rows_warned     int          NOT NULL,           -- loaded, but broke a WARN rule
+    files_rejected  int          NOT NULL CONSTRAINT DF_audit_dq_score_files_rejected DEFAULT 0,
     score           decimal(5,4) NOT NULL,           -- 0.0000 to 1.0000
     threshold       decimal(5,4) NOT NULL,           -- the alert threshold in force for this run
     is_below_threshold AS (CONVERT(bit, CASE WHEN score < threshold THEN 1 ELSE 0 END)) PERSISTED,
@@ -286,6 +289,12 @@ CREATE TABLE audit.dq_score (
         rows_checked >= 0 AND rows_rejected BETWEEN 0 AND rows_checked
         AND rows_warned BETWEEN 0 AND rows_checked)
 );
+GO
+
+-- Upgrade for databases built before Task 24: a source whose files were all rejected scores 0, and says why.
+IF COL_LENGTH(N'audit.dq_score', N'files_rejected') IS NULL
+    ALTER TABLE audit.dq_score ADD files_rejected int NOT NULL
+        CONSTRAINT DF_audit_dq_score_files_rejected DEFAULT 0;
 GO
 
 -- High-water mark per incremental process (e.g. 'gold.fact_sales'): the highest file_id
