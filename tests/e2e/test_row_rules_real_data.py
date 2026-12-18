@@ -1,6 +1,6 @@
 """The whole real dataset through the row rules, the silver load, reconciliation and the DQ score
 (Tasks 19-24, ADR 0012-0017), the calendar gold.dim_date sized from it (Task 26, ADR 0019) and
-gold.dim_store loaded at the end of each day (Task 27, ADR 0020).
+gold.dim_store and gold.dim_product loaded at the end of each day (Tasks 27-28, ADR 0020-0021).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
 the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
@@ -24,6 +24,7 @@ from tests.e2e.conftest import (
     SOURCE_TABLES,
     copy_dataset,
     load_day_by_day,
+    load_dim_product,
     load_dim_store,
     needs_dataset,
     reconcile_run,
@@ -74,8 +75,8 @@ REAL_DATA_LOAD = {
     # 12 stores twice (27 and 30 Nov): 11 unchanged, STR005 renamed; STR013 new on 30 Nov
     "store_master": dict(received=25, rejected=0, warned=0, duplicate=11, outdated=0, inserted=13, updated=1),
     "erp_category": dict(received=16, rejected=0, warned=0, duplicate=8, outdated=0, inserted=8, updated=0),
-    # SKU-10001 twice in the 27 Nov file; on 29 Nov 130 unchanged, 14 changed (price, category, inactive),
-    # 1 new
+    # SKU-10001 twice and SKU-77777 in unknown category XXX (rejected) in the 27 Nov file; on 29 Nov 130
+    # unchanged, 14 changed (price, category, inactive), 3 new (SKU-10500..10502); SKU-77777 is not sent again
     "erp_product": dict(
         received=293, rejected=1, warned=0, duplicate=131, outdated=0, inserted=147, updated=14
     ),
@@ -200,8 +201,15 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
     cur = conn.cursor()
     try:
         store_days = {}  # gold.dim_store after each day (Task 27): (stores, inserted, updated, STR005)
+        product_days = {}  # gold.dim_product after each day (Task 28): (counts of the load, rows, current)
 
-        def gold_store(landing_date, run_id):
+        def gold_day(landing_date, run_id):
+            product_days[str(landing_date)] = (
+                *load_dim_product(cur, run_id),
+                *cur.execute(
+                    "SELECT COUNT(*), SUM(CAST(is_current AS int)) FROM gold.dim_product"
+                ).fetchone(),
+            )
             inserted, updated = load_dim_store(cur, run_id)
             atlanta = cur.execute(
                 "SELECT (SELECT COUNT(*) FROM gold.dim_store), store_key, store_name FROM gold.dim_store "
@@ -209,7 +217,7 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
             ).fetchone()
             store_days[str(landing_date)] = (atlanta[0], inserted, updated, atlanta[1], atlanta[2])
 
-        findings, loads, _ = load_day_by_day(cur, run_ids, after_day=gold_store)
+        findings, loads, _ = load_day_by_day(cur, run_ids, after_day=gold_day)
         runs = ", ".join(str(r) for r in run_ids)
         unbalanced = sum(reconcile_run(cur, run_id) for run_id in run_ids)
         reconciled = cur.execute(
@@ -260,6 +268,25 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
             "SELECT store_name, city, state, region, open_date FROM gold.dim_store "
             "WHERE store_code = 'STR013'"
         ).fetchone()
+        product_changes = cur.execute(
+            "SELECT SUM(IIF(a.list_price <> b.list_price, 1, 0)), "
+            "SUM(IIF(a.category_code <> b.category_code, 1, 0)), "
+            "SUM(IIF(a.is_active = 1 AND b.is_active = 0, 1, 0)), MIN(a.valid_to), MAX(b.valid_from) "
+            "FROM gold.dim_product AS a JOIN gold.dim_product AS b ON b.sku = a.sku "
+            "AND b.version_number = a.version_number + 1"
+        ).fetchone()
+        # every sale finds exactly one version: (sales finding none, sales finding more than one)
+        sale_versions = cur.execute(
+            "SELECT SUM(IIF(n = 0, 1, 0)), SUM(IIF(n > 1, 1, 0)) FROM (SELECT (SELECT COUNT(*) "
+            "FROM gold.dim_product AS d WHERE d.sku = s.product_sku "
+            "AND s.order_date BETWEEN d.valid_from AND d.valid_to) AS n FROM silver.sales_line AS s) AS x"
+        ).fetchone()
+        product_differences = cur.execute(
+            "SELECT COUNT(*) FROM (SELECT sku, product_name COLLATE Latin1_General_100_BIN2 AS product_name, "
+            "category_code, unit_cost, list_price, is_active, source_row_hash FROM gold.dim_product "
+            "WHERE is_current = 1 EXCEPT SELECT sku, product_name, category_code, unit_cost, list_price, "
+            "is_active, row_hash FROM silver.product) AS x"
+        ).fetchone()[0]
     finally:
         conn.rollback()  # the silver and dq_error rows were only needed for this check
 
@@ -318,3 +345,15 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
     }
     assert store_differences == 0  # every store as silver holds it
     assert tuple(denver) == ("BrightMart Denver", "Denver", "CO", "West", date(2026, 11, 30))
+    # the products (Task 28): 144 on Day 0; on 29 Nov 3 new products and 14 new versions (10 price changes,
+    # 2 moved from SNK to BAK, 2 deactivated), each old version closed on 28 Nov; nothing on the other days
+    unchanged = (0, 0, 0, 161, 147)
+    assert product_days == {
+        "2026-11-27": (144, 0, 0, 144, 144),
+        "2026-11-28": (0, 0, 0, 144, 144),
+        "2026-11-29": (3, 14, 0, 161, 147),
+        **{d: unchanged for d in ("2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04")},
+    }
+    assert tuple(product_changes) == (10, 2, 2, date(2026, 11, 28), date(2026, 11, 29))
+    assert tuple(sale_versions) == (0, 0)
+    assert product_differences == 0  # the current versions are silver's products
