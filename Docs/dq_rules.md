@@ -145,3 +145,58 @@ The tables below are the seed of `audit.dq_rule` (`sql/silver/207_reject_rules.s
 | `RETURN_QTY_EXCEEDS_SOLD` | `quantity` | REJECT | This return and the accepted returns of the same sale line together are more than was sold |
 | `RETURN_REASON_UNKNOWN` | `reason` | REJECT | Reason is given but is not one of the five standard reasons |
 | `RETURN_REASON_MISSING` | `reason` | WARN | Return reason is empty; the return is loaded without a reason |
+
+## How the rules are tested
+
+| Test file | What it proves | Runs |
+| --- | --- | --- |
+| `tests/unit/test_cleaning_rules.py`, `test_date_parser.py`, `test_reject_rules.py`, `test_warning_rules.py`, `test_dq_error.py` | The SQL is written as designed: every standard value is allowed by silver, every rule is in the catalogue and applied exactly once, the three date formats with explicit styles | CI, every push |
+| `tests/unit/test_rule_coverage.py` | Every rule of the catalogue has a behaviour case, and every value in the table below is tested | CI, every push |
+| `tests/e2e/test_cleaning_rules.py`, `test_date_parser.py` | Each cleaning function and each date format, value by value | locally, `pytest -m e2e` |
+| `tests/e2e/test_reject_rules.py`, `test_warning_rules.py` | Each of the 68 reject rules and 3 warnings: a row that breaks it, and rows that must not | locally |
+| `tests/e2e/test_data_profile_cases.py` | Each messy value of the data profile, through the real silver load (below) | locally |
+| `tests/e2e/test_silver_load.py` | Duplicates removed, corrections, latest landing date wins | locally |
+| `tests/e2e/test_row_rules_real_data.py` | The 28 real files: every count of rejects, warnings and loaded rows | locally, with the dataset |
+
+### Messy values from the data profile
+
+Each value below was found in the real files (`Docs/data_profile.md`). It is one case in
+`tests/e2e/test_data_profile_cases.py`: one bronze row, loaded by `silver.usp_load_table`, then silver and
+`audit.dq_error` are checked.
+
+| Source | Finding | Values from the profile | Outcome |
+| --- | --- | --- | --- |
+| store_master | state mixed case or spaces | `ny`, `Wa`, `Or`, `fl`, ` MN `, ` CO ` | loads, upper case and trimmed |
+| store_master | region spaces | ` East `, ` West ` | loads as `East`, `West` |
+| store_master | open_date in two formats | `2016-03-11`, `19/10/2021` | loads as a date (19 Oct 2021) |
+| store_master | store renamed | `BrightMart Atlanta Midtown` | loads; the latest file wins (`test_silver_load.py`) |
+| erp_products | SKU mixed case or spaces | `sku-10001`, `Sku-10001`, ` SKU-10001 ` | loads as `SKU-10001` |
+| erp_products | unknown category | `XXX` | rejected: `PRODUCT_CATEGORY_ORPHAN` |
+| erp_products | price with `$`, cost as text | `$3.31`, `1.20` | loads as numbers |
+| erp_products | Is Active spellings | `TRUE`, `1`, `Yes`, `Y`, `y`, `0`, `N` | loads as 1 or 0 |
+| crm_customers | e-mail upper case | `LINDSEY.LEE877@GMAIL.COM` | loads in lower case |
+| crm_customers | city null | `None` | loads, warning `CUSTOMER_CITY_MISSING` |
+| crm_customers | state mixed case or spaces | `or`, `Mn`, `fl`, ` OR ` | loads, upper case and trimmed |
+| crm_customers | loyalty tier spellings | `BRONZE`, `bronze`, ` Bronze ` | loads as `Bronze` |
+| crm_customers | updated_at | `2026-11-28T16:07:55` | loads as a timestamp |
+| pos_sales | order_date formats | `2026-11-28`, `20261128`, `28/11/2026`, `05/06/2025` | loads as a date; a slash date is day first (5 June) |
+| pos_sales | bad order_date | `12-03-26`, `N/A`, `2026-02-30`, `31/31/2026` | rejected: `SALES_DATE_INVALID` |
+| pos_sales | empty order_date | `""` | rejected: `SALES_DATE_MISSING` |
+| pos_sales | store_code spaces or case | ` STR004 `, `str012`, `Str010` | loads, upper case and trimmed |
+| pos_sales | unknown store | `STR099` | rejected: `SALES_STORE_ORPHAN` |
+| pos_sales | walk-in sale, customer not sent yet | `""`, `C000769` | loads (kept on purpose) |
+| pos_sales | unknown product | `SKU-99999`, `SKU-12345`, `SKU-00000` | rejected: `SALES_PRODUCT_ORPHAN` |
+| pos_sales | quantity empty or negative | `""`, `-1` | rejected: `SALES_QTY_MISSING`, `SALES_QTY_NOT_POSITIVE` |
+| pos_sales | unit price with `$` | `$3.31` | loads as 3.31 |
+| pos_sales | unit price empty | `""` | rejected: `SALES_PRICE_MISSING` |
+| pos_sales | discount empty, `0`, `0.00` | `""`, `0`, `0.00` | loads as 0 |
+| pos_sales | payment spellings | `card`, `CARD`, ` Card ` | loads as `Card` |
+| returns | three return_id formats | `RTH00001`, `RT2026112800001`, `RT202611289001` | loads, id kept as sent |
+| returns | unknown order | `SO99999999` | rejected: `RETURN_ORDER_ORPHAN` |
+| returns | date `yesterday` | `yesterday` | rejected: `RETURN_DATE_INVALID` |
+| returns | more units than sold | `2` | rejected: `RETURN_QTY_EXCEEDS_SOLD` |
+| returns | reason spellings | `damaged`, `DAMAGED`, ` Damaged `, `Wrong Item` | loads as `Damaged`, `Wrong item` |
+| returns | reason null | `None` | loads, warning `RETURN_REASON_MISSING` |
+
+Exact duplicate rows (SKU-10001 twice, 1,683 sales rows) and a customer sent twice are in
+`tests/e2e/test_silver_load.py` (one row kept, the rest counted as duplicates).

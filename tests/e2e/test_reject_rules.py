@@ -278,6 +278,8 @@ PRODUCT = dict(
         ({"list_price": ""}, {"PRODUCT_PRICE_MISSING"}),
         ({"sku": ""}, {"PRODUCT_SKU_MISSING"}),
         ({"product_name": "x" * 201}, {"PRODUCT_NAME_INVALID"}),
+        ({"product_name": " "}, {"PRODUCT_NAME_MISSING"}),
+        ({"sku": "SKU-" + "1" * 17}, {"PRODUCT_SKU_INVALID"}),
     ],
 )
 def test_product_rules(db, change, expected):
@@ -289,11 +291,15 @@ def test_category_rules(db):
         dict(category_code="SNK", category_name="Snacks", department="Food"),
         dict(category_code="", category_name="X", department="Food"),
         dict(category_code="DAI", category_name="", department=""),
+        dict(category_code="C" * 21, category_name="X", department="Food"),
+        dict(category_code="PRD", category_name="x" * 201, department="Food"),
     ]
     assert _rejects(db, "erp_category", rows, "erp_products") == [
         set(),
         {"CATEGORY_CODE_MISSING"},
         {"CATEGORY_NAME_MISSING", "CATEGORY_DEPARTMENT_MISSING"},
+        {"CATEGORY_CODE_INVALID"},
+        {"CATEGORY_NAME_INVALID"},
     ]
 
 
@@ -318,6 +324,10 @@ STORE = dict(
         ({"open_date": ""}, {"STORE_OPEN_DATE_MISSING"}),
         ({"city": ""}, set()),  # missing city: a warning (Task 20), not a reject
         ({"store_name": ""}, {"STORE_NAME_MISSING"}),
+        ({"store_name": "x" * 201}, {"STORE_NAME_INVALID"}),
+        ({"store_code": "  "}, {"STORE_CODE_MISSING"}),
+        ({"store_code": "S" * 21}, {"STORE_CODE_INVALID"}),
+        ({"region": ""}, {"STORE_REGION_MISSING"}),
     ],
 )
 def test_store_rules(db, change, expected):
@@ -350,6 +360,9 @@ CUSTOMER = dict(
         ({"customer_id": ""}, {"CUSTOMER_ID_MISSING"}),
         ({"name_first": ""}, {"CUSTOMER_FIRST_NAME_MISSING"}),
         ({"contact_phone": "1" * 31}, {"CUSTOMER_PHONE_INVALID"}),
+        ({"customer_id": "C" * 21}, {"CUSTOMER_ID_INVALID"}),
+        ({"name_last": None}, {"CUSTOMER_LAST_NAME_MISSING"}),
+        ({"contact_email": "a" * 311 + "@gmail.com"}, {"CUSTOMER_EMAIL_INVALID"}),  # 321 characters
     ],
 )
 def test_customer_rules(db, change, expected):

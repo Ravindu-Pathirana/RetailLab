@@ -10,6 +10,8 @@ Closes #<!-- issue number -->
 - [ ] Unit tests added or updated (`pytest -q` passes)
 - [ ] `ruff check .` and `ruff format --check .` pass
 - [ ] Ran it locally against the dev database (if it touches SQL or the pipeline)
+- [ ] End-to-end tests pass locally (`pytest -m e2e`, if it touches SQL, rules or the pipeline: CI only
+  checks that they exist)
 
 ## Checklist
 - [ ] No passwords, connection strings or data files committed
