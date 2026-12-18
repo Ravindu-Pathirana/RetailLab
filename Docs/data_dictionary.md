@@ -41,3 +41,31 @@ The calendar. Built by `sql/gold/300_dim_date.sql` (Task 26, ADR 0019).
 | `iso_year` | smallint | The year the ISO week belongs to (2027-01-01 is in week 53 of 2026). | 2026 |
 | `week_start_date` | date | The Monday of the week. | 2026-11-23 |
 | `same_weekday_last_year` | date | The day 364 days (52 weeks) before: the same weekday a year ago, for a weekly comparison with last year. | 2025-11-28 |
+
+## gold.dim_store
+
+The stores. Built by `sql/gold/301_dim_store.sql` (Task 27, ADR 0020).
+
+- **Grain:** one row per store (`store_code`).
+- **Key:** `store_key`, a surrogate int that facts store. `store_code` is unique too.
+- **History:** none, SCD Type 1. A change in the store master (a rename, a new region) overwrites the row in
+  place and the key stays, so every sale, old or new, shows the store's current values.
+- **Load:** `gold.usp_load_dim_store @run_id` inserts new stores and updates changed ones (silver's
+  `row_hash` differs from `source_row_hash`). An unchanged store is not touched; a store is never deleted.
+- With the provided data: 12 stores on Day 0; on 30 Nov STR005 is renamed "BrightMart Atlanta Midtown" and
+  STR013 "BrightMart Denver" (West, opened 2026-11-30) is added, so 13 stores.
+
+| Column | Type | Meaning | Example |
+| --- | --- | --- | --- |
+| `store_key` | int | Surrogate key. Fact tables store this. | 5 |
+| `store_code` | varchar(20) | Business key from the store master. | STR005 |
+| `store_name` | nvarchar(200) | Current store name. | BrightMart Atlanta Midtown |
+| `city` | nvarchar(200) | City. Empty when the store master has none (warning `STORE_CITY_MISSING`). | Atlanta |
+| `state` | char(2) | US state code. | GA |
+| `region` | varchar(10) | North, South, East or West. Regional managers see only their own region. | South |
+| `open_date` | date | The day the store opened (business question 6: Denver since its opening day). | 2017-04-01 |
+| `source_row_hash` | binary(32) | `silver.store.row_hash` when the row was last copied; used to find changes. | 0x6A1F... |
+| `inserted_run_id` | int | The run (`audit.etl_run`) that added the store. | 1 |
+| `updated_run_id` | int | The run that last changed it; empty if never changed. | 4 |
+| `inserted_at` | datetime2(3) | When the row was added. | 2026-12-18 10:41:07.123 |
+| `updated_at` | datetime2(3) | When the row was last changed; empty if never changed. | 2026-12-18 10:41:09.456 |

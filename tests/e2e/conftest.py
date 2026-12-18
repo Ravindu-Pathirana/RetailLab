@@ -80,6 +80,9 @@ def test_db(env, monkeypatch):
                     run_id,
                 )
             cur.execute("DELETE audit.file_log WHERE run_id = ?", run_id)
+            # gold dimensions point at the run that inserted / last updated a row
+            cur.execute("UPDATE gold.dim_store SET updated_run_id = NULL WHERE updated_run_id = ?", run_id)
+            cur.execute("DELETE gold.dim_store WHERE inserted_run_id = ?", run_id)
             cur.execute("DELETE audit.etl_run WHERE run_id = ?", run_id)
         conn.commit()
     except Exception:
@@ -259,10 +262,22 @@ def score_run(cur, run_id: int, threshold: float = 0.95) -> int:
     ).fetchone()[0]
 
 
-def load_day_by_day(cur, run_ids: list[int]) -> tuple[collections.Counter, dict, dict]:
+def load_dim_store(cur, run_id: int) -> tuple[int, int]:
+    """gold.usp_load_dim_store for the run: (stores inserted, stores updated)."""
+    return tuple(
+        cur.execute(
+            "SET NOCOUNT ON; DECLARE @i int, @u int; "
+            "EXEC gold.usp_load_dim_store ?, @i OUTPUT, @u OUTPUT; SELECT @i, @u",
+            run_id,
+        ).fetchone()
+    )
+
+
+def load_day_by_day(cur, run_ids: list[int], after_day=None) -> tuple[collections.Counter, dict, dict]:
     """Every loaded file of the runs into silver, by landing date and in SOURCE_ORDER, the way the pipeline
     will (Task 67): per date the stores, products, customers and sales, then the late returns are checked
-    again, then the day's returns.
+    again, then the day's returns. after_day(landing_date, run_id), if given, runs at the end of each date
+    (the gold load's place in a run).
     Returns (findings per (severity, rule) read back from dq_error, row counts per bronze table by outcome
     plus "late_loaded" under "returns", seconds per bronze table and landing date)."""
     runs = ", ".join(str(int(r)) for r in run_ids)
@@ -286,6 +301,8 @@ def load_day_by_day(cur, run_ids: list[int]) -> tuple[collections.Counter, dict,
                 started = time.perf_counter()
                 counts[bronze].update(load_table(cur, f.file_id, bronze, f.run_id))
                 timings[f"{bronze} {f.landing_date}"] = round(time.perf_counter() - started, 2)
+        if after_day:
+            after_day(landing_date, day[0].run_id)
     findings = collections.Counter(
         {
             (r.severity, r.rule_code): r.n

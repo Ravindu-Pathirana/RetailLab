@@ -1,6 +1,6 @@
 -- TODO(you): dimensions. See docs/adr/0004-scd-type-2-for-product-and-customer.md.
 --   gold.dim_date      done: sql/gold/300_dim_date.sql (Task 26, ADR 0019)
---   gold.dim_store     SCD Type 1 (overwrite: a rename shows everywhere)
+--   gold.dim_store     done: sql/gold/301_dim_store.sql, SCD Type 1 (Task 27, ADR 0020)
 --   gold.dim_product   SCD Type 2 (price, cost, category changes create a new version)
 --   gold.dim_customer  SCD Type 2 (loyalty tier, city/state changes create a new version)
 --                      + an "Unknown / late-arriving" handling strategy, + a walk-in member
