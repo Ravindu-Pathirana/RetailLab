@@ -110,3 +110,45 @@ The products, with history. Built by `sql/gold/302_dim_product.sql` (Task 28, AD
 | `updated_run_id` | int | The run that last changed this row (closed it, or a Type 1 change); empty if never. | |
 | `inserted_at` | datetime2(3) | When the row was created. | 2026-12-18 11:02:15.310 |
 | `updated_at` | datetime2(3) | When the row was last changed; empty if never. | |
+
+## gold.dim_customer
+
+The loyalty customers, with history. Built by `sql/gold/303_dim_customer.sql` (Task 29, ADR 0022).
+
+- **Grain:** one row per version of a customer (`customer_id`).
+- **Key:** `customer_key`, a surrogate int that facts store. `customer_id` + `version_number` is unique, and
+  so is `customer_id` + `valid_from`; a customer has one current version.
+- **History:** SCD Type 2 for `loyalty_tier`, `city` and `state`: a change closes the current version the
+  day before the change's landing date and opens a new one on that date, so sales by tier show the tier at
+  the time of purchase (`order_date BETWEEN valid_from AND valid_to`). The first version is valid from
+  1900-01-01, so sales before Day 0 link to the first known version. `first_name` and `last_name` are Type 1
+  (a change overwrites every version). E-mail and phone are not copied from silver: no report needs them.
+- **Late-arriving customers:** a sale whose customer the CRM has not sent yet gets an *inferred member*: a
+  placeholder version 1 with the `customer_id`, name and tier `Unknown`, `is_inferred = 1`. When the CRM sends
+  the customer, the placeholder is filled in place and keeps its key, so the sale is linked to the right
+  customer. Walk-in sales (no `customer_id`) get no placeholder (their member comes with Task 32).
+- **Load:** `gold.usp_load_dim_customer @run_id` writes only new and changed customers and new placeholders.
+  Nothing is deleted.
+- With the provided data: 2,500 customers on Day 0; the deltas add 92 customers and 162 versions (98 tier,
+  63 city and state, 1 tier and city); 5 customers buy on 29 Nov before the CRM sends them on 30 Nov
+  (placeholders for one day); 2,754 rows, 2,592 current, 0 inferred at the end.
+
+| Column | Type | Meaning | Example (C002518) |
+| --- | --- | --- | --- |
+| `customer_key` | int | Surrogate key of the version. Fact tables store this. | 2523 |
+| `customer_id` | varchar(20) | Business key from the CRM. | C002518 |
+| `version_number` | int | 1 for the first known version (or the placeholder), then 2, 3, ... | 1 |
+| `first_name` | nvarchar(200) | First name, current (Type 1); `Unknown` while inferred. | Nicholas |
+| `last_name` | nvarchar(200) | Last name, current (Type 1); `Unknown` while inferred. | Watts |
+| `city` | nvarchar(200) | City in this version; empty if the CRM has none (warning `CUSTOMER_CITY_MISSING`) or while inferred. | Atlanta |
+| `state` | char(2) | State in this version; empty while inferred. | GA |
+| `loyalty_tier` | varchar(10) | Bronze, Silver, Gold or Platinum in this version; `Unknown` while inferred. | Silver |
+| `is_inferred` | bit | 1 = seen in a sale, not sent by the CRM yet (placeholder). | 0 (1 on 29 Nov) |
+| `valid_from` | date | First day of this version; 1900-01-01 for version 1. | 1900-01-01 |
+| `valid_to` | date | Last day of this version; 9999-12-31 while current. | 9999-12-31 |
+| `is_current` | bit | 1 for the version in force now. | 1 |
+| `source_updated_at` | datetime2(0) | The CRM's `updated_at` of these values; empty while inferred. | 2026-11-29 09:48:53 |
+| `inserted_run_id` | int | The run (`audit.etl_run`) that created this row. | 3 |
+| `updated_run_id` | int | The run that last changed this row (filled in, closed, renamed); empty if never. | 4 |
+| `inserted_at` | datetime2(3) | When the row was created. | 2026-12-18 12:05:41.207 |
+| `updated_at` | datetime2(3) | When the row was last changed; empty if never. | 2026-12-18 12:05:43.882 |

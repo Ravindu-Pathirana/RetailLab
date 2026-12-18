@@ -1,6 +1,7 @@
 """The whole real dataset through the row rules, the silver load, reconciliation and the DQ score
 (Tasks 19-24, ADR 0012-0017), the calendar gold.dim_date sized from it (Task 26, ADR 0019) and
-gold.dim_store and gold.dim_product loaded at the end of each day (Tasks 27-28, ADR 0020-0021).
+the dimensions gold.dim_store, gold.dim_product and gold.dim_customer loaded at the end of each day
+(Tasks 27-29, ADR 0020-0022).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
 the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
@@ -24,6 +25,7 @@ from tests.e2e.conftest import (
     SOURCE_TABLES,
     copy_dataset,
     load_day_by_day,
+    load_dim_customer,
     load_dim_product,
     load_dim_store,
     needs_dataset,
@@ -202,8 +204,22 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
     try:
         store_days = {}  # gold.dim_store after each day (Task 27): (stores, inserted, updated, STR005)
         product_days = {}  # gold.dim_product after each day (Task 28): (counts of the load, rows, current)
+        # gold.dim_customer after each day (Task 29): (counts of the load, rows, current, placeholders now),
+        # and customer_id -> (day, key) of each placeholder when it was made
+        customer_days, placeholders = {}, {}
 
         def gold_day(landing_date, run_id):
+            customer_days[str(landing_date)] = (
+                *load_dim_customer(cur, run_id).values(),
+                *cur.execute(
+                    "SELECT COUNT(*), SUM(CAST(is_current AS int)), SUM(CAST(is_inferred AS int)) "
+                    "FROM gold.dim_customer"
+                ).fetchone(),
+            )
+            for customer_id, key in cur.execute(
+                "SELECT customer_id, customer_key FROM gold.dim_customer WHERE is_inferred = 1"
+            ).fetchall():
+                placeholders.setdefault(customer_id, (str(landing_date), key))
             product_days[str(landing_date)] = (
                 *load_dim_product(cur, run_id),
                 *cur.execute(
@@ -281,6 +297,40 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
             "FROM gold.dim_product AS d WHERE d.sku = s.product_sku "
             "AND s.order_date BETWEEN d.valid_from AND d.valid_to) AS n FROM silver.sales_line AS s) AS x"
         ).fetchone()
+        customer_changes = dict(
+            cur.execute(
+                "SELECT CONCAT_WS('+', IIF(a.loyalty_tier <> b.loyalty_tier, 'tier', NULL), "
+                "IIF(ISNULL(a.city, '~') <> ISNULL(b.city, '~'), 'city', NULL), "
+                "IIF(ISNULL(a.state, '~') <> ISNULL(b.state, '~'), 'state', NULL)) AS what, COUNT(*) "
+                "FROM gold.dim_customer AS a JOIN gold.dim_customer AS b ON b.customer_id = a.customer_id "
+                "AND b.version_number = a.version_number + 1 GROUP BY CONCAT_WS('+', "
+                "IIF(a.loyalty_tier <> b.loyalty_tier, 'tier', NULL), "
+                "IIF(ISNULL(a.city, '~') <> ISNULL(b.city, '~'), 'city', NULL), "
+                "IIF(ISNULL(a.state, '~') <> ISNULL(b.state, '~'), 'state', NULL))"
+            ).fetchall()
+        )
+        # every sale of a customer finds exactly one version: (none, more than one, sales with a customer)
+        sale_customers = cur.execute(
+            "SELECT SUM(IIF(n = 0, 1, 0)), SUM(IIF(n > 1, 1, 0)), COUNT(*) FROM (SELECT (SELECT COUNT(*) "
+            "FROM gold.dim_customer AS d WHERE d.customer_id = s.customer_id "
+            "AND s.order_date BETWEEN d.valid_from AND d.valid_to) AS n FROM silver.sales_line AS s "
+            "WHERE s.customer_id IS NOT NULL) AS x"
+        ).fetchone()
+        completed = {
+            r.customer_id: (r.customer_key, r.loyalty_tier, r.is_inferred)
+            for r in cur.execute(
+                "SELECT customer_id, customer_key, loyalty_tier, is_inferred FROM gold.dim_customer "
+                "WHERE version_number = 1 AND customer_id IN ('C002518', 'C002519', 'C002520', 'C002521', "
+                "'C002522')"
+            )
+        }
+        customer_differences = cur.execute(
+            "SELECT COUNT(*) FROM (SELECT customer_id, first_name COLLATE Latin1_General_100_BIN2 AS f, "
+            "last_name COLLATE Latin1_General_100_BIN2 AS l, city COLLATE Latin1_General_100_BIN2 AS c, "
+            "state, loyalty_tier, source_updated_at FROM gold.dim_customer WHERE is_current = 1 EXCEPT "
+            "SELECT customer_id, first_name, last_name, city, state, loyalty_tier, updated_at_source "
+            "FROM silver.customer) AS x"
+        ).fetchone()[0]
         product_differences = cur.execute(
             "SELECT COUNT(*) FROM (SELECT sku, product_name COLLATE Latin1_General_100_BIN2 AS product_name, "
             "category_code, unit_cost, list_price, is_active, source_row_hash FROM gold.dim_product "
@@ -357,3 +407,28 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
     assert tuple(product_changes) == (10, 2, 2, date(2026, 11, 28), date(2026, 11, 29))
     assert tuple(sale_versions) == (0, 0)
     assert product_differences == 0  # the current versions are silver's products
+    # the customers (Task 29): 2,500 from the FULL extract (C000006 twice); then the deltas' new customers
+    # and 162 changes (98 tier, 63 city and state, 1 tier and city), each a new version; 2,592 customers,
+    # 2,754 rows
+    assert customer_days == {
+        "2026-11-27": (2500, 0, 0, 0, 0, 2500, 2500, 0),
+        "2026-11-28": (17, 24, 0, 0, 0, 2541, 2517, 0),
+        # 5 customers buy on 29 Nov before the CRM sends them: placeholders ...
+        "2026-11-29": (7, 22, 0, 5, 0, 2575, 2529, 5),
+        # ... filled in by the 30 Nov delta (their updated_at is 29 Nov)
+        "2026-11-30": (14, 24, 0, 0, 5, 2613, 2543, 0),
+        "2026-12-01": (13, 22, 0, 0, 0, 2648, 2556, 0),
+        "2026-12-02": (10, 21, 0, 0, 0, 2679, 2566, 0),
+        "2026-12-03": (16, 25, 0, 0, 0, 2720, 2582, 0),
+        "2026-12-04": (10, 24, 0, 0, 0, 2754, 2592, 0),
+    }
+    assert customer_changes == {"tier": 98, "city+state": 63, "tier+city": 1}
+    # "no sale points to an unknown customer": every one of the 142,190 sales with a customer finds one
+    # version, and the placeholders kept their keys and are real customers now
+    assert tuple(sale_customers) == (0, 0, 142190)
+    assert set(placeholders) == set(completed)
+    assert {c: (key, False) for c, (_, key) in placeholders.items()} == {
+        c: (key, inferred) for c, (key, _, inferred) in completed.items()
+    }
+    assert {day for day, _ in placeholders.values()} == {"2026-11-29"}
+    assert customer_differences == 0  # the current versions are silver's customers
