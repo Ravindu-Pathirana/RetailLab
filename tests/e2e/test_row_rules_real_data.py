@@ -1,7 +1,7 @@
 """The whole real dataset through the row rules, the silver load, reconciliation and the DQ score
 (Tasks 19-24, ADR 0012-0017), the calendar gold.dim_date sized from it (Task 26, ADR 0019) and
-the dimensions gold.dim_store, gold.dim_product and gold.dim_customer loaded at the end of each day
-(Tasks 27-29, ADR 0020-0022).
+the dimensions gold.dim_store, gold.dim_product and gold.dim_customer and the fact gold.fact_sales loaded
+at the end of each day (Tasks 27-30, ADR 0020-0023).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
 the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
@@ -28,6 +28,7 @@ from tests.e2e.conftest import (
     load_dim_customer,
     load_dim_product,
     load_dim_store,
+    load_fact_sales,
     needs_dataset,
     reconcile_run,
     score_run,
@@ -208,7 +209,10 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
         # and customer_id -> (day, key) of each placeholder when it was made
         customer_days, placeholders = {}, {}
 
+        fact_days = {}  # gold.fact_sales after each day (Task 30): (inserted, updated, rows)
+
         def gold_day(landing_date, run_id):
+            cur.execute("EXEC gold.usp_load_dim_date ?", str(landing_date))  # before any fact
             customer_days[str(landing_date)] = (
                 *load_dim_customer(cur, run_id).values(),
                 *cur.execute(
@@ -232,6 +236,10 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
                 "WHERE store_code = 'STR005'"
             ).fetchone()
             store_days[str(landing_date)] = (atlanta[0], inserted, updated, atlanta[1], atlanta[2])
+            fact_days[str(landing_date)] = (
+                *load_fact_sales(cur, run_id),
+                cur.execute("SELECT COUNT(*) FROM gold.fact_sales").fetchone()[0],
+            )
 
         findings, loads, _ = load_day_by_day(cur, run_ids, after_day=gold_day)
         runs = ", ".join(str(r) for r in run_ids)
@@ -331,6 +339,33 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
             "SELECT customer_id, first_name, last_name, city, state, loyalty_tier, updated_at_source "
             "FROM silver.customer) AS x"
         ).fetchone()[0]
+        # gold.fact_sales against silver: (rows, rows, net sales, net sales, lines that differ)
+        fact_vs_silver = cur.execute(
+            "SELECT (SELECT COUNT(*) FROM gold.fact_sales), (SELECT COUNT(*) FROM silver.sales_line), "
+            "(SELECT SUM(net_sales) FROM gold.fact_sales), (SELECT SUM(net_sales) FROM silver.sales_line), "
+            "(SELECT COUNT(*) FROM silver.sales_line AS s LEFT JOIN gold.fact_sales AS f "
+            "ON f.order_id = s.order_id AND f.line_number = s.line_number WHERE f.order_id IS NULL "
+            "OR f.net_sales <> s.net_sales OR f.quantity <> s.quantity OR f.source_row_hash <> s.row_hash)"
+        ).fetchone()
+        # (walk-in lines, customer lines, lines whose product or customer version is not the one valid on the
+        # order date, gross sales, discount, cost of sales, gross margin)
+        fact_checks = cur.execute(
+            "SELECT SUM(CAST(f.is_walk_in AS int)), SUM(1 - CAST(f.is_walk_in AS int)), "
+            "SUM(IIF(f.unit_cost <> p.unit_cost OR d.calendar_date NOT BETWEEN p.valid_from AND p.valid_to "
+            "OR d.calendar_date NOT BETWEEN ISNULL(c.valid_from, d.calendar_date) "
+            "AND ISNULL(c.valid_to, d.calendar_date), 1, 0)), "
+            "SUM(f.gross_sales), SUM(f.discount_amount), SUM(f.cost_of_sales), SUM(f.gross_margin) "
+            "FROM gold.fact_sales AS f JOIN gold.dim_date AS d ON d.date_key = f.date_key "
+            "JOIN gold.dim_product AS p ON p.product_key = f.product_key "
+            "LEFT JOIN gold.dim_customer AS c ON c.customer_key = f.customer_key"
+        ).fetchone()
+        corrected = {
+            (r.order_id, r.line_number): (r.quantity, r.net_sales)
+            for r in cur.execute(
+                "SELECT order_id, line_number, quantity, net_sales FROM gold.fact_sales "
+                "WHERE updated_run_id IS NOT NULL"
+            )
+        }
         product_differences = cur.execute(
             "SELECT COUNT(*) FROM (SELECT sku, product_name COLLATE Latin1_General_100_BIN2 AS product_name, "
             "category_code, unit_cost, list_price, is_active, source_row_hash FROM gold.dim_product "
@@ -432,3 +467,32 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
     }
     assert {day for day, _ in placeholders.values()} == {"2026-11-29"}
     assert customer_differences == 0  # the current versions are silver's customers
+    # the sales fact (Task 30): every silver line once, the history on Day 0, the daily lines after; the 4
+    # corrections of 1 Dec update their lines in place (SO00074886/2, the 5th, was rejected: its line stays)
+    assert fact_days == {
+        "2026-11-27": (165264, 0, 165264),
+        "2026-11-28": (282, 0, 165546),
+        "2026-11-29": (243, 0, 165789),
+        "2026-11-30": (148, 0, 165937),
+        "2026-12-01": (184, 4, 166121),
+        "2026-12-02": (178, 0, 166299),
+        "2026-12-03": (237, 0, 166536),
+        "2026-12-04": (329, 0, 166865),
+    }
+    # "Total net sales in the warehouse equal the cleaned data to the cent"
+    assert tuple(fact_vs_silver) == (166865, 166865, Decimal("4980576.86"), Decimal("4980576.86"), 0)
+    assert tuple(fact_checks) == (
+        24675,  # walk-in lines (customer_key empty until Task 32)
+        142190,
+        0,
+        Decimal("5031655.88"),
+        Decimal("51079.02"),
+        Decimal("3297361.20"),
+        Decimal("1683215.66"),
+    )
+    assert corrected == {
+        ("SO00074885", 1): (5, Decimal("575.20")),
+        ("SO00074886", 1): (3, Decimal("4.73")),
+        ("SO00074887", 1): (5, Decimal("31.50")),
+        ("SO00074887", 2): (3, Decimal("12.99")),
+    }
