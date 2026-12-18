@@ -92,7 +92,7 @@ The products, with history. Built by `sql/gold/302_dim_product.sql` (Task 28, AD
 
 | Column | Type | Meaning | Example (SKU-10038, version 2) |
 | --- | --- | --- | --- |
-| `product_key` | int | Surrogate key of the version. Fact tables store this. | 146 |
+| `product_key` | int | Surrogate key of the version. Fact tables store this. | (a number given by the load) |
 | `sku` | varchar(20) | Business key from the ERP. | SKU-10038 |
 | `version_number` | int | 1 for the first known version, then 2, 3, ... | 2 |
 | `product_name` | nvarchar(200) | Product name (not unique across SKUs). | Silverleaf Whole Milk 2-Pack |
@@ -135,7 +135,7 @@ The loyalty customers, with history. Built by `sql/gold/303_dim_customer.sql` (T
 
 | Column | Type | Meaning | Example (C002518) |
 | --- | --- | --- | --- |
-| `customer_key` | int | Surrogate key of the version. Fact tables store this. | 2523 |
+| `customer_key` | int | Surrogate key of the version. Fact tables store this. | (a number given by the load) |
 | `customer_id` | varchar(20) | Business key from the CRM. | C002518 |
 | `version_number` | int | 1 for the first known version (or the placeholder), then 2, 3, ... | 1 |
 | `first_name` | nvarchar(200) | First name, current (Type 1); `Unknown` while inferred. | Nicholas |
@@ -152,3 +152,49 @@ The loyalty customers, with history. Built by `sql/gold/303_dim_customer.sql` (T
 | `updated_run_id` | int | The run that last changed this row (filled in, closed, renamed); empty if never. | 4 |
 | `inserted_at` | datetime2(3) | When the row was created. | 2026-12-18 12:05:41.207 |
 | `updated_at` | datetime2(3) | When the row was last changed; empty if never. | 2026-12-18 12:05:43.882 |
+
+## gold.fact_sales
+
+The sales. Built by `sql/gold/310_fact_sales.sql` (Task 30, ADR 0023).
+
+- **Grain:** one row per order line (`order_id`, `line_number`), the same as `silver.sales_line`. Every
+  cleaned line is here exactly once; a correction updates its row in place.
+- **Key:** `order_id` + `line_number` (primary key). Clustered by `date_key`.
+- **Dimensions:** `date_key` → `gold.dim_date`; `store_key` → `gold.dim_store`; `product_key` and
+  `customer_key` → the **version** of the product and the customer valid on the order date (so cost and
+  loyalty tier are those at the time of purchase). `customer_key` is empty for walk-in sales (`is_walk_in = 1`)
+  until Task 32 adds a walk-in member.
+- **Amounts** (US dollars, the brief's metric definitions): net sales are rounded to the cent per line, half
+  away from zero; totals sum the rounded lines; returns are not deducted. CHECK constraints keep the amounts
+  consistent with each other.
+- **Load:** `gold.usp_load_fact_sales @run_id`, after the dimensions. A line whose date, store, product or
+  customer is not in its dimension stops the load (error 50102); no line is dropped.
+- With the provided data: 166,865 lines (165,264 on Day 0), net sales 4,980,576.86, the same as silver to the
+  cent; 24,675 walk-in lines; 4 corrections on 1 Dec.
+
+| Column | Type | Meaning | Example (SO00074885 line 1: a walk-in sale, corrected on 1 Dec) |
+| --- | --- | --- | --- |
+| `order_id` | varchar(20) | The order (degenerate dimension). Order count = distinct `order_id`. | SO00074885 |
+| `line_number` | smallint | Line of the order. | 1 |
+| `date_key` | int | Order date → `gold.dim_date`. | 20261130 |
+| `store_key` | int | Store → `gold.dim_store`. | the key of STR006 |
+| `product_key` | int | Product version valid on the order date → `gold.dim_product`. | the key of SKU-10136 version 2 |
+| `customer_key` | int | Customer version valid on the order date → `gold.dim_customer`; empty for walk-in sales. | (empty) |
+| `is_walk_in` | bit | 1 when the sale has no customer (walk-in share = walk-in net sales / total). | 1 |
+| `payment_method` | varchar(20) | Card, Cash, Mobile Wallet or Gift Card (business question 3). | Card |
+| `quantity` | int | Units sold (latest correction). | 5 (4 before the correction) |
+| `unit_price` | decimal(10,2) | Price per unit on the sale. | 115.04 |
+| `discount_pct` | decimal(5,4) | Discount as a fraction: 0.05 = 5%. | 0.0000 |
+| `gross_sales` | decimal(12,2) | quantity × unit_price. | 575.20 |
+| `discount_amount` | decimal(12,2) | gross_sales − net_sales. | 0.00 |
+| `net_sales` | decimal(12,2) | quantity × unit_price × (1 − discount_pct), rounded to the cent per line, half away from zero. | 575.20 |
+| `unit_cost` | decimal(10,2) | Unit cost of the product version valid on the order date. | 81.84 |
+| `cost_of_sales` | decimal(12,2) | quantity × unit_cost. | 409.20 |
+| `gross_margin` | decimal(12,2) | net_sales − cost_of_sales (gross margin % = gross_margin / net_sales). | 166.00 |
+| `is_below_cost` | bit | 1 when net_sales < cost_of_sales ("sold below cost"). | 0 |
+| `landing_date` | date | Landing date of the line's latest version in silver. | 2026-12-01 |
+| `source_row_hash` | binary(32) | `silver.sales_line.row_hash` when copied; a difference = a correction. | 0x51D2... |
+| `inserted_run_id` | int | The run (`audit.etl_run`) that added the line. | 4 |
+| `updated_run_id` | int | The run that last corrected it; empty if never. | 5 |
+| `inserted_at` | datetime2(3) | When the line was added. | 2026-12-18 13:20:04.117 |
+| `updated_at` | datetime2(3) | When the line was last corrected; empty if never. | 2026-12-18 13:20:06.540 |
