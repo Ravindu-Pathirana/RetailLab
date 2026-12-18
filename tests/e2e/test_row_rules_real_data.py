@@ -1,5 +1,5 @@
 """The whole real dataset through the row rules, the silver load, reconciliation and the DQ score
-(Tasks 19-24, ADR 0012-0017).
+(Tasks 19-24, ADR 0012-0017), and the calendar gold.dim_date sized from it (Task 26, ADR 0019).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
 the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
@@ -12,6 +12,7 @@ Run locally: pytest -m e2e tests/e2e/test_row_rules_real_data.py
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -232,6 +233,15 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
             "(SELECT store_name FROM silver.store WHERE store_code = 'STR005'), "
             "(SELECT COUNT(*) FROM silver.return_line WHERE order_id IN ('SO00074844', 'SO00074942'))"
         ).fetchone()
+        # gold.dim_date (Task 26, ADR 0019): sized from the silver dates, a row for every sale and return
+        cur.execute("EXEC gold.usp_load_dim_date '2026-12-04'")
+        calendar = cur.execute(
+            "SELECT MIN(calendar_date), MAX(calendar_date), COUNT(*), "
+            "(SELECT COUNT(*) FROM silver.sales_line AS s WHERE NOT EXISTS "
+            "(SELECT 1 FROM gold.dim_date AS d WHERE d.calendar_date = s.order_date)) + "
+            "(SELECT COUNT(*) FROM silver.return_line AS r WHERE NOT EXISTS "
+            "(SELECT 1 FROM gold.dim_date AS d WHERE d.calendar_date = r.return_date)) FROM gold.dim_date"
+        ).fetchone()
     finally:
         conn.rollback()  # the silver and dq_error rows were only needed for this check
 
@@ -269,3 +279,8 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
     # a correction applied (quantity 4 -> 5), a correction rejected (empty quantity: 6 stays), a rename, and
     # the 3 late returns
     assert tuple(named) == (5, 6, "BrightMart Atlanta Midtown", 3)
+    # the calendar (Task 26): whole years from 1 Jan 2023 (the oldest sale is 2023-11-29) to at least the end
+    # of 2027, one row per day, and no sale or return without its day
+    first, last, days, undated = calendar
+    assert first == date(2023, 1, 1) and last >= date(2027, 12, 31)
+    assert (days, undated) == ((last - first).days + 1, 0)

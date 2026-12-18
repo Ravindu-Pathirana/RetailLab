@@ -24,6 +24,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0016 | [Reconciliation: rows received counted in bronze, explained by the silver load's own counts](0016-reconciliation.md) | Proposed |
 | 0017 | [DQ score: the share of rows received that are fit to use, from the reconciliation counts](0017-dq-score.md) | Proposed |
 | 0018 | [Testing the SQL rules: behaviour against SQL Server, completeness in CI](0018-testing-sql-rules.md) | Proposed |
+| 0019 | [Date dimension: whole years sized from the data, yyyymmdd key, settings-independent values](0019-date-dimension.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
