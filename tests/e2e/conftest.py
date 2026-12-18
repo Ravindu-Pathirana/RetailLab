@@ -70,7 +70,8 @@ def test_db(env, monkeypatch):
             for table in BRONZE:
                 cur.execute(f"DELETE bronze.{table} WHERE run_id = ?", run_id)
             cur.execute("DELETE audit.step_log WHERE run_id = ?", run_id)
-            cur.execute("DELETE audit.reconciliation WHERE run_id = ?", run_id)
+            for table in ("dq_score", "reconciliation"):
+                cur.execute(f"DELETE audit.{table} WHERE run_id = ?", run_id)
             for table in ("silver_load", "dq_error"):
                 cur.execute(
                     f"DELETE audit.{table} WHERE run_id = ? "
@@ -245,6 +246,16 @@ def reconcile_run(cur, run_id: int) -> int:
     sources do not balance."""
     return cur.execute(
         "SET NOCOUNT ON; DECLARE @n int; EXEC audit.usp_reconcile_run ?, @n OUTPUT; SELECT @n", run_id
+    ).fetchone()[0]
+
+
+def score_run(cur, run_id: int, threshold: float = 0.95) -> int:
+    """EXEC audit.usp_score_run: one audit.dq_score row per source of the run, from its reconciliation;
+    returns how many sources score below the threshold."""
+    return cur.execute(
+        "SET NOCOUNT ON; DECLARE @n int; EXEC audit.usp_score_run ?, ?, @n OUTPUT; SELECT @n",
+        run_id,
+        threshold,
     ).fetchone()[0]
 
 

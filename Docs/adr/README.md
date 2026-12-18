@@ -22,6 +22,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0014 | [Logging rejected rows: one procedure per file and table, findings replaced on a re-run](0014-dq-error-logging.md) | Proposed |
 | 0015 | [Silver load: one row per key, the latest landing date wins, every row counted once](0015-silver-load-duplicates-and-corrections.md) | Proposed |
 | 0016 | [Reconciliation: rows received counted in bronze, explained by the silver load's own counts](0016-reconciliation.md) | Proposed |
+| 0017 | [DQ score: the share of rows received that are fit to use, from the reconciliation counts](0017-dq-score.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
