@@ -67,7 +67,8 @@ before a file is loaded (ADR 0014).
    be counted, and the statements are easier to read.
 7. **Every row is counted once**, and the procedure fails if not:
    `received = rejected + duplicate + outdated + inserted + updated`. Warned rows are loaded, so they are
-   inside the last four. For the brief's equation, duplicates removed = `duplicate + outdated` (Task 23).
+   inside the last four. For the brief's equation, duplicates removed = `duplicate + outdated`. The
+   counts are kept in `audit.silver_load` for reconciliation (Task 23, ADR 0016).
 8. **`silver.usp_recheck_late_returns @run_id`** (6b) runs every day after the sales and before the day's
    returns. It takes the returns rejected as `RETURN_ORDER_ORPHAN` whose sale line is now in silver,
    replaces their findings with a fresh check (this run's `run_id`), and loads the file again without

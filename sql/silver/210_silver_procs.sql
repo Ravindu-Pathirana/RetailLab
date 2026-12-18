@@ -21,7 +21,8 @@
 --   5. write the INSERTED and UPDATED rows, and check that every row received is counted exactly once:
 --        received = rejected + duplicate + outdated + inserted + updated.
 --      For reconciliation (Task 23) "duplicates removed" = duplicate + outdated. Warned rows are loaded,
---      so they are inside inserted / updated / duplicate as well.
+--      so they are inside inserted / updated / duplicate as well. The counts are kept in audit.silver_load
+--      (one row per run, file and table), in the same transaction.
 --
 -- "Changed" means a column that silver's row_hash covers differs (read from the catalog, so it can never
 -- drift from the hash): customer.updated_at_source is not one of them, so a customer re-sent with only a
@@ -184,6 +185,23 @@ BEGIN
         THROW 50033, @message, 1;                    -- XACT_ABORT: nothing of this file is kept
     END;
 
+    -- The counts for reconciliation (Task 23, ADR 0016), committed with the rows they describe. A call with
+    -- @log_rules = 0 is the late-return re-check: those rows were counted when their file was loaded, and
+    -- the re-check records the ones it loads itself (rows_late_loaded).
+    IF @log_rules = 1
+    BEGIN
+        UPDATE audit.silver_load
+        SET rows_received = @rows_received, rows_rejected = @rows_rejected, rows_warned = @rows_warned,
+            rows_duplicate = @rows_duplicate, rows_outdated = @rows_outdated, rows_inserted = @rows_inserted,
+            rows_updated = @rows_updated, loaded_at = SYSDATETIME()
+        WHERE run_id = @run_id AND file_id = @file_id AND table_name = @table_name;
+        IF @@ROWCOUNT = 0
+            INSERT audit.silver_load (run_id, file_id, table_name, rows_received, rows_rejected, rows_warned,
+                                      rows_duplicate, rows_outdated, rows_inserted, rows_updated)
+            VALUES (@run_id, @file_id, @table_name, @rows_received, @rows_rejected, @rows_warned,
+                    @rows_duplicate, @rows_outdated, @rows_inserted, @rows_updated);
+    END;
+
     COMMIT TRANSACTION;
 END;
 GO
@@ -251,6 +269,18 @@ BEGIN
 
         EXEC silver.usp_load_table @file_id, 'returns', @run_id, @log_rules = 0, @rows_inserted = @inserted OUTPUT;
         SET @rows_loaded += @inserted;
+
+        -- for reconciliation (ADR 0016): loaded by this run, but received (and counted rejected) by an earlier one
+        IF @inserted > 0
+        BEGIN
+            UPDATE audit.silver_load SET rows_late_loaded += @inserted
+            WHERE run_id = @run_id AND file_id = @file_id AND table_name = 'returns';
+            IF @@ROWCOUNT = 0
+                INSERT audit.silver_load (run_id, file_id, table_name, rows_received, rows_rejected, rows_warned,
+                                          rows_duplicate, rows_outdated, rows_inserted, rows_updated,
+                                          rows_late_loaded)
+                VALUES (@run_id, @file_id, 'returns', 0, 0, 0, 0, 0, 0, 0, @inserted);
+        END;
 
         COMMIT TRANSACTION;
         FETCH NEXT FROM files INTO @file_id;

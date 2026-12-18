@@ -8,6 +8,7 @@
 --   audit.dq_rule         the catalogue of row-level rules: code, source, column, severity, meaning
 --   audit.dq_score        data-quality score per source per run
 --   audit.watermark       the last point loaded, per incremental process
+--   audit.silver_load     the silver load's counts per run, file and bronze table
 --   audit.reconciliation  received = rejected + duplicates + new + updates, per source per run
 -- Every script must be re-runnable: guarded CREATEs only.
 
@@ -183,30 +184,85 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_dq_error_run')
 CREATE INDEX IX_audit_dq_error_run ON audit.dq_error (run_id);
 GO
--- Reconciliation (3.3), one row per source per run:
--- rows received = rejected + duplicates removed + new + updates.
--- Rows loaded with a warning count as loaded (new or updated), not as rejected.
+-- The silver load's counts (Task 23, ADR 0016), one row per run, file and bronze table, written by
+-- silver.usp_load_table in the same transaction as the rows it describes (sql/silver/210). Silver only
+-- keeps the current state, so how a row was counted when it arrived can only be known at that moment.
+-- rows_late_loaded: returns of this (older) file loaded by this run's late-return re-check; they were
+-- counted as rejected when the file was loaded, so they are outside the balance.
+IF OBJECT_ID(N'audit.silver_load') IS NULL
+CREATE TABLE audit.silver_load (
+    run_id           int           NOT NULL
+        CONSTRAINT FK_audit_silver_load_run REFERENCES audit.etl_run (run_id),
+    file_id          int           NOT NULL
+        CONSTRAINT FK_audit_silver_load_file REFERENCES audit.file_log (file_id),
+    table_name       varchar(128)  NOT NULL,         -- bronze table, e.g. pos_sales, erp_product
+    rows_received    int           NOT NULL,         -- rows of the file in the bronze table
+    rows_rejected    int           NOT NULL,         -- rows with at least one REJECT finding
+    rows_warned      int           NOT NULL,         -- loaded, but with a WARN finding (inside the next four)
+    rows_duplicate   int           NOT NULL,         -- same values as the row kept, or as silver already holds
+    rows_outdated    int           NOT NULL,         -- silver holds a later landing date's version
+    rows_inserted    int           NOT NULL,         -- new business key
+    rows_updated     int           NOT NULL,         -- business key already in silver: a correction
+    rows_late_loaded int           NOT NULL CONSTRAINT DF_audit_silver_load_late DEFAULT 0,
+    loaded_at        datetime2(3)  NOT NULL CONSTRAINT DF_audit_silver_load_loaded DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_audit_silver_load PRIMARY KEY (run_id, file_id, table_name),
+    CONSTRAINT CK_audit_silver_load_counts CHECK (
+        rows_rejected >= 0 AND rows_warned >= 0 AND rows_duplicate >= 0 AND rows_outdated >= 0
+        AND rows_inserted >= 0 AND rows_updated >= 0 AND rows_late_loaded >= 0),
+    CONSTRAINT CK_audit_silver_load_balanced CHECK (
+        rows_received = rows_rejected + rows_duplicate + rows_outdated + rows_inserted + rows_updated)
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_silver_load_file')
+CREATE INDEX IX_audit_silver_load_file ON audit.silver_load (file_id);
+GO
+
+-- Upgrade for databases built before Task 23: nothing wrote reconciliation yet, so the empty table of
+-- Task 5 is dropped and created again below with the columns the silver load can explain.
+-- (Nested IFs: T-SQL does not promise to stop at the first false AND, and the table may not exist.)
+IF OBJECT_ID(N'audit.reconciliation') IS NOT NULL
+   AND COL_LENGTH(N'audit.reconciliation', N'rows_late_loaded') IS NULL
+    IF NOT EXISTS (SELECT 1 FROM audit.reconciliation)
+        DROP TABLE audit.reconciliation;
+GO
+
+-- Reconciliation (3.3, Task 23, ADR 0016), one row per source per run, written by
+-- audit.usp_reconcile_run (sql/silver/220):
+--   rows received = rejected + duplicates removed + new + updates.
+-- rows_received is counted in bronze (rows of the files the run loaded), the rest comes from
+-- audit.silver_load: a file loaded into bronze but never into silver leaves rows_unexplained > 0.
+-- Rows loaded with a warning count as loaded (new, updated or duplicate), not as rejected.
+-- Whole files rejected or skipped as re-sent never reach bronze: they are counted as files only.
 IF OBJECT_ID(N'audit.reconciliation') IS NULL
 CREATE TABLE audit.reconciliation (
     run_id             int          NOT NULL
         CONSTRAINT FK_audit_reconciliation_run REFERENCES audit.etl_run (run_id),
     source_name        varchar(50)  NOT NULL,
-    rows_received      int          NOT NULL,        -- rows in bronze for this run's files
+    files_loaded       int          NOT NULL,        -- file_log status LOADED in this run
+    files_rejected     int          NOT NULL,        -- REJECTED: wrong name, unreadable, wrong columns
+    files_skipped      int          NOT NULL,        -- SKIPPED_DUPLICATE: same bytes as a loaded file
+    rows_received      int          NOT NULL,        -- rows in bronze for the files in this run
     rows_rejected      int          NOT NULL,        -- rows with at least one REJECT rule
-    duplicates_removed int          NOT NULL,        -- same business key twice in the batch
+    rows_duplicate     int          NOT NULL,        -- same values: twice in a file, or already in silver
+    rows_outdated      int          NOT NULL,        -- older than silver's version (latest landing date wins)
+    duplicates_removed AS (rows_duplicate + rows_outdated) PERSISTED,
     rows_inserted      int          NOT NULL,        -- new business keys
     rows_updated       int          NOT NULL,        -- business key already loaded (corrections)
-    rows_unexplained   AS (rows_received - rows_rejected - duplicates_removed - rows_inserted - rows_updated)
-        PERSISTED,
-    is_balanced        AS (CONVERT(bit, CASE WHEN rows_received = rows_rejected + duplicates_removed
+    rows_warned        int          NOT NULL,        -- loaded with a warning: inside the counts above
+    rows_late_loaded   int          NOT NULL,        -- earlier runs' rejected returns loaded by this run
+    rows_unexplained   AS (rows_received - rows_rejected - rows_duplicate - rows_outdated
+                           - rows_inserted - rows_updated) PERSISTED,
+    is_balanced        AS (CONVERT(bit, CASE WHEN rows_received = rows_rejected + rows_duplicate + rows_outdated
                                                                 + rows_inserted + rows_updated
                                              THEN 1 ELSE 0 END)) PERSISTED,
     computed_at        datetime2(3) NOT NULL
         CONSTRAINT DF_audit_reconciliation_computed DEFAULT SYSDATETIME(),
     CONSTRAINT PK_audit_reconciliation PRIMARY KEY (run_id, source_name),
     CONSTRAINT CK_audit_reconciliation_counts CHECK (
-        rows_received >= 0 AND rows_rejected >= 0 AND duplicates_removed >= 0
-        AND rows_inserted >= 0 AND rows_updated >= 0)
+        files_loaded >= 0 AND files_rejected >= 0 AND files_skipped >= 0
+        AND rows_received >= 0 AND rows_rejected >= 0 AND rows_duplicate >= 0 AND rows_outdated >= 0
+        AND rows_inserted >= 0 AND rows_updated >= 0 AND rows_warned >= 0 AND rows_late_loaded >= 0)
 );
 GO
 

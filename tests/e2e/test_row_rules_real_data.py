@@ -1,10 +1,11 @@
-"""The whole real dataset through the row rules and the silver load (Tasks 19-22, ADR 0012-0015).
+"""The whole real dataset through the row rules, the silver load and reconciliation (Tasks 19-23,
+ADR 0012-0016).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
 the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
 file to audit.dq_error, then loads the rest (duplicates removed, corrections applied), and
-silver.usp_recheck_late_returns loads returns whose sale arrived after them. About 30 s; skipped without a
-dataset.
+silver.usp_recheck_late_returns loads returns whose sale arrived after them; then every run is reconciled
+(audit.usp_reconcile_run). About 30 s; skipped without a dataset.
 
 Run locally: pytest -m e2e tests/e2e/test_row_rules_real_data.py
 """
@@ -15,7 +16,7 @@ import pytest
 
 from brightmart import pipeline
 from brightmart.config import load_settings
-from tests.e2e.conftest import copy_dataset, load_day_by_day, needs_dataset
+from tests.e2e.conftest import SOURCE_TABLES, copy_dataset, load_day_by_day, needs_dataset, reconcile_run
 
 pytestmark = pytest.mark.e2e
 
@@ -157,7 +158,7 @@ def _silver_check(cur, bronze: str) -> tuple[int, int, int]:
 
 
 @needs_dataset
-def test_real_data_rules_and_silver_load(test_db, env):
+def test_real_data_rules_silver_load_and_reconciliation(test_db, env):
     conn, run_ids = test_db
     copy_dataset(env)
     code, days = pipeline.run_all(load_settings(), trigger="TEST")
@@ -167,6 +168,21 @@ def test_real_data_rules_and_silver_load(test_db, env):
     try:
         findings, loads, _ = load_day_by_day(cur, run_ids)
         runs = ", ".join(str(r) for r in run_ids)
+        unbalanced = sum(reconcile_run(cur, run_id) for run_id in run_ids)
+        reconciled = cur.execute(
+            "SELECT source_name, SUM(files_loaded + files_rejected + files_skipped) AS files, "
+            "SUM(rows_received) AS received, SUM(rows_rejected) AS rejected, "
+            "SUM(duplicates_removed) AS duplicates_removed, SUM(rows_inserted) AS inserted, "
+            "SUM(rows_updated) AS updated, SUM(rows_warned) AS warned, SUM(rows_late_loaded) AS late_loaded, "
+            "SUM(rows_unexplained) AS unexplained "
+            f"FROM audit.reconciliation WHERE run_id IN ({runs}) GROUP BY source_name"
+        ).fetchall()
+        files = dict(
+            cur.execute(
+                f"SELECT source_name, COUNT(*) FROM audit.file_log WHERE run_id IN ({runs}) "
+                "GROUP BY source_name"
+            ).fetchall()
+        )
         distinct = cur.execute(
             "SELECT severity, COUNT(*) FROM (SELECT DISTINCT severity, file_id, table_name, source_row_num "
             f"FROM audit.dq_error WHERE run_id IN ({runs})) AS r GROUP BY severity"
@@ -196,6 +212,17 @@ def test_real_data_rules_and_silver_load(test_db, env):
     # the rows rejected when loaded, less the late returns loaded since, are the rejected rows at the end
     rejected = sum(c["rejected"] for c in loads.values()) - loads["returns"]["late_loaded"]
     assert rejected == REAL_DATA_ROWS["REJECT"]
+    # reconciliation (Task 23, ADR 0016): every source of every run balances, and the runs together add up
+    # to the silver load's counts above, with "duplicates removed" = duplicate + outdated
+    assert unbalanced == 0
+    for r in reconciled:
+        tables = [REAL_DATA_LOAD[t] for t in SOURCE_TABLES[r.source_name]]
+        total = {k: sum(t.get(k, 0) for t in tables) for k in ("received", "rejected", "inserted", "updated")}
+        total |= {k: sum(t.get(k, 0) for t in tables) for k in ("warned", "late_loaded")}
+        total["duplicates_removed"] = sum(t["duplicate"] + t["outdated"] for t in tables)
+        assert {k: getattr(r, k) for k in total} == total, r.source_name
+        assert (r.files, r.unexplained) == (files[r.source_name], 0), r.source_name
+    assert {r.source_name for r in reconciled} == set(SOURCE_TABLES)
     for bronze, (latest, silver_rows, different) in checks.items():
         assert latest == silver_rows == SILVER_ROWS[SILVER[bronze][0]], bronze
         assert different == 0, bronze

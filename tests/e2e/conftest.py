@@ -70,12 +70,14 @@ def test_db(env, monkeypatch):
             for table in BRONZE:
                 cur.execute(f"DELETE bronze.{table} WHERE run_id = ?", run_id)
             cur.execute("DELETE audit.step_log WHERE run_id = ?", run_id)
-            cur.execute(
-                "DELETE audit.dq_error WHERE run_id = ? "
-                "OR file_id IN (SELECT file_id FROM audit.file_log WHERE run_id = ?)",
-                run_id,
-                run_id,
-            )
+            cur.execute("DELETE audit.reconciliation WHERE run_id = ?", run_id)
+            for table in ("silver_load", "dq_error"):
+                cur.execute(
+                    f"DELETE audit.{table} WHERE run_id = ? "
+                    "OR file_id IN (SELECT file_id FROM audit.file_log WHERE run_id = ?)",
+                    run_id,
+                    run_id,
+                )
             cur.execute("DELETE audit.file_log WHERE run_id = ?", run_id)
             cur.execute("DELETE audit.etl_run WHERE run_id = ?", run_id)
         conn.commit()
@@ -235,6 +237,14 @@ def recheck_late_returns(cur, run_id: int) -> int:
     checked again; returns how many now passed and were loaded."""
     return cur.execute(
         "SET NOCOUNT ON; DECLARE @n int; EXEC silver.usp_recheck_late_returns ?, @n OUTPUT; SELECT @n", run_id
+    ).fetchone()[0]
+
+
+def reconcile_run(cur, run_id: int) -> int:
+    """EXEC audit.usp_reconcile_run: one audit.reconciliation row per source of the run; returns how many
+    sources do not balance."""
+    return cur.execute(
+        "SET NOCOUNT ON; DECLARE @n int; EXEC audit.usp_reconcile_run ?, @n OUTPUT; SELECT @n", run_id
     ).fetchone()[0]
 
 
