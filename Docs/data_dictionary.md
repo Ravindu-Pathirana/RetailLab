@@ -198,3 +198,48 @@ The sales. Built by `sql/gold/310_fact_sales.sql` (Task 30, ADR 0023).
 | `updated_run_id` | int | The run that last corrected it; empty if never. | 5 |
 | `inserted_at` | datetime2(3) | When the line was added. | 2026-12-18 13:20:04.117 |
 | `updated_at` | datetime2(3) | When the line was last corrected; empty if never. | 2026-12-18 13:20:06.540 |
+
+## gold.fact_returns
+
+The returns. Built by `sql/gold/311_fact_returns.sql` (Task 31, ADR 0024).
+
+- **Grain:** one row per return line (`return_id`), the same as `silver.return_line`. A return line gives back
+  some units of one sale line (`order_id`, `line_number`), which must be in `gold.fact_sales` (foreign key).
+  Every cleaned return is here exactly once; a correction updates its row in place.
+- **Key:** `return_id` (primary key). Clustered by `date_key`.
+- **Dimensions:** `date_key` → `gold.dim_date`, the **return** date. `store_key`, `product_key`,
+  `customer_key` and `is_walk_in` are copied from the returned sale line: the store of the sale and the
+  product and customer versions valid on the **order** date, so returns by category, store or loyalty tier
+  group like the sales they undo.
+- **Amount** (US dollars, the brief's metric definition): returned value = returned quantity × the original
+  line's net sales per unit, rounded to the cent, half away from zero. Returning a whole line gives back exactly
+  its net sales. Returns are not deducted from net sales.
+- **Return rate** (brief) = returned quantity / sold quantity, with sales counted only from the first return
+  date (the returns history covers one year, the sales history three). Query in `sql/README.md`.
+- **Load:** `gold.usp_load_fact_returns @run_id`, after `gold.fact_sales`. A return whose sale line or return
+  date is not in gold stops the load (error 50112); no return is dropped. A corrected sale line updates its
+  returns too (new value per unit, new versions).
+- With the provided data: 3,277 return lines (2,761 on Day 0), 4,411 units, returned value 73,810.68, the same
+  as recomputed from silver; 479 returns of walk-in sales; 3 late returns loaded on the day their sale line
+  arrived; return rate 4.06% (4,411 of 108,643 units sold since 29 Nov 2025).
+
+| Column | Type | Meaning | Example (RT2026113000062: 1 of the 2 units of SO00073271 line 3) |
+| --- | --- | --- | --- |
+| `return_id` | varchar(20) | The return (degenerate dimension). | RT2026113000062 |
+| `order_id` | varchar(20) | Order of the returned sale line → `gold.fact_sales`. | SO00073271 |
+| `line_number` | smallint | Line of the returned sale. | 3 |
+| `date_key` | int | Return date → `gold.dim_date`. | 20261115 |
+| `store_key` | int | Store of the sale → `gold.dim_store`. | the key of STR007 |
+| `product_key` | int | Product version valid on the order date → `gold.dim_product`. | the key of SKU-10107 |
+| `customer_key` | int | Customer version valid on the order date → `gold.dim_customer`; empty for walk-in sales. | the key of C000055 |
+| `is_walk_in` | bit | 1 when the returned sale had no customer. | 0 |
+| `reason` | varchar(20) | Damaged, Expired, Wrong item, Changed mind or Not as described; empty if not given. | Not as described |
+| `quantity` | int | Units returned. | 1 |
+| `returned_value` | decimal(12,2) | quantity × the sale line's net sales / its quantity, rounded to the cent, half away from zero. | 19.11 (1 × 38.21 / 2 = 19.105) |
+| `landing_date` | date | Landing date of the return's latest version in silver. | 2026-11-30 |
+| `source_row_hash` | binary(32) | `silver.return_line.row_hash` when copied; a difference = a correction. | (a SHA-256 hash) |
+| `sale_row_hash` | binary(32) | `gold.fact_sales.source_row_hash` of the sale line when copied; a difference = the sale was corrected. | (a SHA-256 hash) |
+| `inserted_run_id` | int | The run (`audit.etl_run`) that added the return. | the run of 30 Nov |
+| `updated_run_id` | int | The run that last corrected it; empty if never. | (empty) |
+| `inserted_at` | datetime2(3) | When the return was added. | the time of that run |
+| `updated_at` | datetime2(3) | When the return was last corrected; empty if never. | (empty) |

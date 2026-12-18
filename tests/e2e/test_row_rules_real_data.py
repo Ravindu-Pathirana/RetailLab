@@ -1,7 +1,7 @@
 """The whole real dataset through the row rules, the silver load, reconciliation and the DQ score
 (Tasks 19-24, ADR 0012-0017), the calendar gold.dim_date sized from it (Task 26, ADR 0019) and
-the dimensions gold.dim_store, gold.dim_product and gold.dim_customer and the fact gold.fact_sales loaded
-at the end of each day (Tasks 27-30, ADR 0020-0023).
+the dimensions gold.dim_store, gold.dim_product and gold.dim_customer and the facts gold.fact_sales and
+gold.fact_returns loaded at the end of each day (Tasks 27-31, ADR 0020-0024).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
 the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
@@ -28,6 +28,7 @@ from tests.e2e.conftest import (
     load_dim_customer,
     load_dim_product,
     load_dim_store,
+    load_fact_returns,
     load_fact_sales,
     needs_dataset,
     reconcile_run,
@@ -210,6 +211,7 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
         customer_days, placeholders = {}, {}
 
         fact_days = {}  # gold.fact_sales after each day (Task 30): (inserted, updated, rows)
+        return_days = {}  # gold.fact_returns after each day (Task 31): (inserted, updated, rows)
 
         def gold_day(landing_date, run_id):
             cur.execute("EXEC gold.usp_load_dim_date ?", str(landing_date))  # before any fact
@@ -239,6 +241,10 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
             fact_days[str(landing_date)] = (
                 *load_fact_sales(cur, run_id),
                 cur.execute("SELECT COUNT(*) FROM gold.fact_sales").fetchone()[0],
+            )
+            return_days[str(landing_date)] = (
+                *load_fact_returns(cur, run_id),
+                cur.execute("SELECT COUNT(*) FROM gold.fact_returns").fetchone()[0],
             )
 
         findings, loads, _ = load_day_by_day(cur, run_ids, after_day=gold_day)
@@ -372,6 +378,40 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
             "WHERE is_current = 1 EXCEPT SELECT sku, product_name, category_code, unit_cost, list_price, "
             "is_active, row_hash FROM silver.product) AS x"
         ).fetchone()[0]
+        sale_line = "JOIN gold.fact_sales AS s ON s.order_id = r.order_id AND s.line_number = r.line_number"
+        # gold.fact_returns against silver: (rows, rows, quantity, quantity, lines that differ,
+        # returned value, returned value recomputed from silver)
+        returns_vs_silver = cur.execute(
+            "SELECT (SELECT COUNT(*) FROM gold.fact_returns), (SELECT COUNT(*) FROM silver.return_line), "
+            "(SELECT SUM(quantity) FROM gold.fact_returns), (SELECT SUM(quantity) FROM silver.return_line), "
+            "(SELECT COUNT(*) FROM silver.return_line AS r LEFT JOIN gold.fact_returns AS f "
+            "ON f.return_id = r.return_id WHERE f.return_id IS NULL OR f.quantity <> r.quantity "
+            "OR f.order_id <> r.order_id OR f.line_number <> r.line_number "
+            "OR f.source_row_hash <> r.row_hash), "
+            "(SELECT SUM(returned_value) FROM gold.fact_returns), "
+            "(SELECT SUM(ROUND(r.quantity * s.net_sales / s.quantity, 2)) FROM silver.return_line AS r "
+            "JOIN silver.sales_line AS s ON s.order_id = r.order_id AND s.line_number = r.line_number)"
+        ).fetchone()
+        # (keys that differ from the sale line's, walk-in returns, whole-line returns, whole-line returns
+        # whose value is not the line's net sales, returns dated before their sale)
+        return_checks = cur.execute(
+            "SELECT SUM(IIF(s.store_key <> r.store_key OR s.product_key <> r.product_key "
+            "OR s.is_walk_in <> r.is_walk_in "
+            "OR ISNULL(s.customer_key, -1) <> ISNULL(r.customer_key, -1), 1, 0)), "
+            "SUM(CAST(r.is_walk_in AS int)), SUM(IIF(r.quantity = s.quantity, 1, 0)), "
+            "SUM(IIF(r.quantity = s.quantity AND r.returned_value <> s.net_sales, 1, 0)), "
+            f"SUM(IIF(r.date_key < s.date_key, 1, 0)) FROM gold.fact_returns AS r {sale_line}"
+        ).fetchone()
+        # 1 of 2 units of a line with net sales 38.21: 19.105, rounded half away from zero
+        half_up = cur.execute(
+            "SELECT r.quantity, s.quantity, s.net_sales, r.returned_value, r.reason, r.date_key "
+            f"FROM gold.fact_returns AS r {sale_line} WHERE r.return_id = 'RT2026113000062'"
+        ).fetchone()
+        late_returns = cur.execute(  # loaded by a later run than their landing date: the sale came later
+            "SELECT r.return_id, CONVERT(char(10), r.landing_date, 23), CONVERT(char(10), e.as_of_date, 23) "
+            "FROM gold.fact_returns AS r JOIN audit.etl_run AS e ON e.run_id = r.inserted_run_id "
+            "WHERE e.as_of_date <> r.landing_date ORDER BY r.return_id"
+        ).fetchall()
     finally:
         conn.rollback()  # the silver and dq_error rows were only needed for this check
 
@@ -496,3 +536,18 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
         ("SO00074887", 1): (5, Decimal("31.50")),
         ("SO00074887", 2): (3, Decimal("12.99")),
     }
+    # the returns fact (Task 31): every silver return line once; no return or its sale line was corrected
+    assert return_days == {
+        "2026-11-27": (2761, 0, 2761),
+        "2026-11-28": (75, 0, 2836),
+        "2026-11-29": (78, 0, 2914),
+        "2026-11-30": (75, 0, 2989),
+        "2026-12-01": (72, 0, 3061),
+        "2026-12-02": (73, 0, 3134),
+        "2026-12-03": (73, 0, 3207),
+        "2026-12-04": (70, 0, 3277),
+    }
+    assert tuple(returns_vs_silver) == (3277, 3277, 4411, 4411, 0, Decimal("73810.68"), Decimal("73810.68"))
+    assert tuple(return_checks) == (0, 479, 2485, 0, 0)
+    assert tuple(half_up) == (1, 2, Decimal("38.21"), Decimal("19.11"), "Not as described", 20261115)
+    assert len(late_returns) == 3  # returns whose sale line arrived after them, loaded once it did

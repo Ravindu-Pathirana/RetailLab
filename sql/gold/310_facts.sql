@@ -1,6 +1,6 @@
--- TODO(you): facts. Document the grain of each in docs/data_dictionary.md.
+-- Facts (both done; the grain of each is documented in Docs/data_dictionary.md).
 --   gold.fact_sales    done: sql/gold/310_fact_sales.sql (Task 30, ADR 0023)
---   gold.fact_returns  grain: one row per return_id
+--   gold.fact_returns  done: sql/gold/311_fact_returns.sql (Task 31, ADR 0024)
 -- Pre-compute amounts here (net_sales, cost_of_sales, gross_margin) using the metric
 -- definitions in the brief, so SQL, Power BI and reconciliation agree to the cent.
 -- Think about indexing for the "monthly sales by region and store" query (< 2 s at 0.5M rows):
