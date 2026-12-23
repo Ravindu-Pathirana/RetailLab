@@ -14,7 +14,14 @@
 -- whose customer_id the CRM has not sent yet gets an INFERRED member, a placeholder version 1 with the id,
 -- name 'Unknown' and tier 'Unknown' (is_inferred = 1). The fact points at its key. When the CRM sends the
 -- customer, the placeholder is filled in place and keeps its key, so the sale is linked to the right customer
--- without touching the fact. Walk-in sales (no customer_id) are not customers: Task 32 adds their member.
+-- without touching the fact.
+--
+-- Walk-in sales (4.5: "Sales without a customer are kept and reported as walk-in", Task 32, ADR 0025): one fixed
+-- WALK-IN MEMBER, customer_key -1, customer_id 'WALK-IN', name 'Walk-in customer', loyalty_tier 'Walk-in',
+-- valid for every date. Every sale and return without a customer_id points at it, so no fact row has an
+-- empty customer_key and "sales by loyalty tier" shows walk-in sales as their own tier. The load adds it on its
+-- first run. 'WALK-IN' is reserved: a CHECK keeps the member's values fixed and refuses that id for anyone
+-- else, so a CRM customer or a sale with that id stops the load instead of being mixed with walk-in sales.
 --
 -- Incremental: only customers whose tracked values differ from silver are written; nothing is deleted.
 
@@ -44,8 +51,23 @@ CREATE TABLE gold.dim_customer (
                                                 OR (is_current = 0 AND valid_to < '99991231')),
     -- a placeholder is only ever version 1, open to the past and the future
     CONSTRAINT CK_gold_dim_customer_inferred CHECK (is_inferred = 0
-        OR (version_number = 1 AND valid_from = '19000101' AND is_current = 1 AND loyalty_tier = 'Unknown'))
+        OR (version_number = 1 AND valid_from = '19000101' AND is_current = 1 AND loyalty_tier = 'Unknown')),
+    -- the walk-in member (key -1) has fixed values; no other row may use its id or its tier
+    CONSTRAINT CK_gold_dim_customer_walk_in CHECK (
+        (customer_key = -1 AND customer_id = 'WALK-IN' AND version_number = 1 AND first_name = N'Walk-in'
+         AND last_name = N'customer' AND city IS NULL AND state IS NULL AND loyalty_tier = 'Walk-in'
+         AND is_inferred = 0 AND valid_from = '19000101' AND is_current = 1)
+        OR (customer_key <> -1 AND customer_id <> 'WALK-IN' AND loyalty_tier <> 'Walk-in'))
 );
+GO
+
+-- Upgrade for databases built before Task 32: the walk-in member's CHECK.
+IF OBJECT_ID(N'gold.CK_gold_dim_customer_walk_in') IS NULL
+    ALTER TABLE gold.dim_customer ADD CONSTRAINT CK_gold_dim_customer_walk_in CHECK (
+        (customer_key = -1 AND customer_id = 'WALK-IN' AND version_number = 1 AND first_name = N'Walk-in'
+         AND last_name = N'customer' AND city IS NULL AND state IS NULL AND loyalty_tier = 'Walk-in'
+         AND is_inferred = 0 AND valid_from = '19000101' AND is_current = 1)
+        OR (customer_key <> -1 AND customer_id <> 'WALK-IN' AND loyalty_tier <> 'Walk-in'));
 GO
 
 -- The fact load finds a version by customer_id and order date; at most one current version per customer
@@ -57,8 +79,9 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_gold_dim_customer_cur
     CREATE UNIQUE INDEX UX_gold_dim_customer_current ON gold.dim_customer (customer_id) WHERE is_current = 1;
 GO
 
--- Copies new and changed customers from silver.customer into gold.dim_customer, and adds a placeholder for
--- every customer_id of a silver sale that is not a customer yet, in one transaction. Call it in every run
+-- Adds the walk-in member if it is missing, copies new and changed customers from silver.customer into
+-- gold.dim_customer, and adds a placeholder for every customer_id of a silver sale that is not a customer yet,
+-- in one transaction. Call it in every run
 -- after the silver load and before the facts (pipeline wiring: Task 67).
 --   @rows_inserted      new customers from the CRM (their first version)
 --   @rows_new_versions  tier, city or state changed: the current version closed, a new one opened
@@ -85,6 +108,18 @@ BEGIN
             @n int;
 
     BEGIN TRANSACTION;
+
+    -- 0. The walk-in member, once: key -1 for every sale without a customer (not counted in the outputs)
+    IF NOT EXISTS (SELECT 1 FROM gold.dim_customer WHERE customer_key = -1)
+    BEGIN
+        SET IDENTITY_INSERT gold.dim_customer ON;
+        INSERT gold.dim_customer (customer_key, customer_id, version_number, first_name, last_name, city, state,
+                                  loyalty_tier, is_inferred, valid_from, valid_to, is_current, source_updated_at,
+                                  inserted_run_id)
+        VALUES (-1, 'WALK-IN', 1, N'Walk-in', N'customer', NULL, NULL, 'Walk-in', 0, @first_day, @open_end, 1, NULL,
+                @run_id);
+        SET IDENTITY_INSERT gold.dim_customer OFF;
+    END;
 
     -- 1. The CRM has sent a customer that was a placeholder: fill it in, same key, same version
     UPDATE d
@@ -151,7 +186,8 @@ BEGIN
     SELECT s.customer_id, 1, s.first_name, s.last_name, s.city, s.state, s.loyalty_tier, 0, @first_day,
            @open_end, 1, s.updated_at_source, @run_id
     FROM silver.customer AS s
-    WHERE NOT EXISTS (SELECT 1 FROM gold.dim_customer AS d WHERE d.customer_id = s.customer_id)
+    WHERE NOT EXISTS (SELECT 1 FROM gold.dim_customer AS d
+                      WHERE d.customer_id = s.customer_id AND d.customer_key <> -1)  -- 'WALK-IN': CHECK fails
     ORDER BY s.customer_id;  -- keys follow the customer ids on a first load
     SET @rows_inserted = @@ROWCOUNT;
 
@@ -161,7 +197,8 @@ BEGIN
     SELECT x.customer_id, 1, N'Unknown', N'Unknown', NULL, NULL, 'Unknown', 1, @first_day, @open_end, 1, NULL,
            @run_id
     FROM (SELECT DISTINCT customer_id FROM silver.sales_line WHERE customer_id IS NOT NULL) AS x
-    WHERE NOT EXISTS (SELECT 1 FROM gold.dim_customer AS d WHERE d.customer_id = x.customer_id)
+    WHERE NOT EXISTS (SELECT 1 FROM gold.dim_customer AS d
+                      WHERE d.customer_id = x.customer_id AND d.customer_key <> -1)  -- 'WALK-IN': CHECK fails
     ORDER BY x.customer_id;
     SET @rows_inferred = @@ROWCOUNT;
 

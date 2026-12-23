@@ -1,7 +1,8 @@
 """The whole real dataset through the row rules, the silver load, reconciliation and the DQ score
 (Tasks 19-24, ADR 0012-0017), the calendar gold.dim_date sized from it (Task 26, ADR 0019) and
 the dimensions gold.dim_store, gold.dim_product and gold.dim_customer and the facts gold.fact_sales and
-gold.fact_returns loaded at the end of each day (Tasks 27-31, ADR 0020-0024).
+gold.fact_returns loaded at the end of each day, walk-in sales on the walk-in member (Tasks 27-32, ADR
+0020-0025).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
 the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
@@ -219,7 +220,7 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
                 *load_dim_customer(cur, run_id).values(),
                 *cur.execute(
                     "SELECT COUNT(*), SUM(CAST(is_current AS int)), SUM(CAST(is_inferred AS int)) "
-                    "FROM gold.dim_customer"
+                    "FROM gold.dim_customer WHERE customer_key <> -1"  # the walk-in member: below
                 ).fetchone(),
             )
             for customer_id, key in cur.execute(
@@ -341,10 +342,34 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
         customer_differences = cur.execute(
             "SELECT COUNT(*) FROM (SELECT customer_id, first_name COLLATE Latin1_General_100_BIN2 AS f, "
             "last_name COLLATE Latin1_General_100_BIN2 AS l, city COLLATE Latin1_General_100_BIN2 AS c, "
-            "state, loyalty_tier, source_updated_at FROM gold.dim_customer WHERE is_current = 1 EXCEPT "
+            "state, loyalty_tier, source_updated_at FROM gold.dim_customer "
+            "WHERE is_current = 1 AND customer_key <> -1 EXCEPT "
             "SELECT customer_id, first_name, last_name, city, state, loyalty_tier, updated_at_source "
             "FROM silver.customer) AS x"
         ).fetchone()[0]
+        # walk-in sales (Task 32): (walk-in lines, of them on the walk-in member, walk-in net sales, the same
+        # in silver, walk-in share, walk-in returns on the member, sale lines on an unknown customer)
+        walk_in = cur.execute(
+            "SELECT SUM(CAST(is_walk_in AS int)), SUM(IIF(is_walk_in = 1 AND customer_key = -1, 1, 0)), "
+            "SUM(IIF(is_walk_in = 1, net_sales, 0)), "
+            "(SELECT SUM(net_sales) FROM silver.sales_line WHERE customer_id IS NULL), "
+            "CAST(SUM(IIF(is_walk_in = 1, net_sales, 0)) / SUM(net_sales) AS decimal(6, 4)), "
+            "(SELECT COUNT(*) FROM gold.fact_returns WHERE is_walk_in = 1 AND customer_key = -1), "
+            "(SELECT COUNT(*) FROM gold.fact_sales AS f JOIN gold.dim_customer AS c "
+            "ON c.customer_key = f.customer_key WHERE c.is_inferred = 1) FROM gold.fact_sales"
+        ).fetchone()
+        walk_in_member = cur.execute(
+            "SELECT customer_id, first_name, last_name, loyalty_tier, valid_from, valid_to, inserted_run_id "
+            "FROM gold.dim_customer WHERE customer_key = -1"
+        ).fetchall()
+        by_tier = {  # "sales by loyalty tier", walk-in sales as their own tier
+            r.loyalty_tier: (r.lines, r.net_sales)
+            for r in cur.execute(
+                "SELECT c.loyalty_tier, COUNT(*) AS lines, SUM(f.net_sales) AS net_sales "
+                "FROM gold.fact_sales AS f JOIN gold.dim_customer AS c ON c.customer_key = f.customer_key "
+                "GROUP BY c.loyalty_tier"
+            )
+        }
         # gold.fact_sales against silver: (rows, rows, net sales, net sales, lines that differ)
         fact_vs_silver = cur.execute(
             "SELECT (SELECT COUNT(*) FROM gold.fact_sales), (SELECT COUNT(*) FROM silver.sales_line), "
@@ -522,7 +547,7 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
     # "Total net sales in the warehouse equal the cleaned data to the cent"
     assert tuple(fact_vs_silver) == (166865, 166865, Decimal("4980576.86"), Decimal("4980576.86"), 0)
     assert tuple(fact_checks) == (
-        24675,  # walk-in lines (customer_key empty until Task 32)
+        24675,  # walk-in lines (on the walk-in member, Task 32)
         142190,
         0,
         Decimal("5031655.88"),
@@ -535,6 +560,27 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
         ("SO00074886", 1): (3, Decimal("4.73")),
         ("SO00074887", 1): (5, Decimal("31.50")),
         ("SO00074887", 2): (3, Decimal("12.99")),
+    }
+    # walk-in sales are kept and reported as walk-in (4.5): one member, made by the first run; every walk-in
+    # sale and return points at it; no sale points to an unknown customer once all days are loaded (4.4)
+    assert [tuple(m) for m in walk_in_member] == [
+        ("WALK-IN", "Walk-in", "customer", "Walk-in", date(1900, 1, 1), date(9999, 12, 31), run_ids[0])
+    ]
+    assert tuple(walk_in) == (
+        24675,
+        24675,
+        Decimal("724108.79"),
+        Decimal("724108.79"),
+        Decimal("0.1454"),
+        479,
+        0,
+    )
+    assert by_tier == {
+        "Bronze": (77074, Decimal("2311692.05")),
+        "Silver": (40580, Decimal("1215022.71")),
+        "Gold": (18403, Decimal("549433.69")),
+        "Platinum": (6133, Decimal("180319.62")),
+        "Walk-in": (24675, Decimal("724108.79")),
     }
     # the returns fact (Task 31): every silver return line once; no return or its sale line was corrected
     assert return_days == {

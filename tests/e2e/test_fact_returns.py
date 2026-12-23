@@ -70,7 +70,7 @@ def test_a_return_line_is_one_row_with_the_keys_of_its_sale_line(db):
     same = cur.execute(
         "SELECT COUNT(*) FROM gold.fact_returns AS r JOIN gold.fact_sales AS s ON s.order_id = r.order_id "
         "AND s.line_number = r.line_number AND s.store_key = r.store_key AND s.product_key = r.product_key "
-        "AND s.is_walk_in = r.is_walk_in AND r.customer_key IS NULL AND s.customer_key IS NULL"
+        "AND s.is_walk_in = r.is_walk_in AND r.customer_key = -1 AND s.customer_key = -1"
     ).fetchone()[0]
     assert same == 1
 
@@ -170,7 +170,7 @@ def test_a_load_without_a_run_is_refused(db):
     [
         ("quantity = 0", "CK_gold_fact_returns_amounts"),
         ("returned_value = -1", "CK_gold_fact_returns_amounts"),
-        ("customer_key = (SELECT MIN(customer_key) FROM gold.dim_customer)", "CK_gold_fact_returns_walk_in"),
+        ("customer_key = (SELECT MAX(customer_key) FROM gold.dim_customer)", "CK_gold_fact_returns_walk_in"),
         ("line_number = 2", "FK_gold_fact_returns_sale"),  # a return of a sale line gold does not have
     ],
 )

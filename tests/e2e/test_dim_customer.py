@@ -3,7 +3,8 @@
 "Sales by loyalty tier show the tier at the time of purchase" (4.2): a change of tier, city or state closes
 the current version the day before its landing date and opens a new one. "Once all days are loaded, no sale
 points to an unknown customer" (4.4): a sale of a customer the CRM has not sent yet gets a placeholder
-(inferred member), filled in place, same key, when the CRM sends the customer.
+(inferred member), filled in place, same key, when the CRM sends the customer. "Sales without a customer are
+kept and reported as walk-in" (4.5, Task 32, ADR 0025): one fixed walk-in member, key -1.
 
 Run locally: pytest -m e2e tests/e2e/test_dim_customer.py
 Each case runs in a transaction that is rolled back (fixture `db` in conftest.py): silver has no customer, and
@@ -221,11 +222,49 @@ def test_a_placeholder_waits_as_long_as_the_crm_does_and_is_made_once(db):
     assert len(versions(cur, "C9")) == 1
 
 
-def test_walk_in_sales_make_no_placeholder(db):
-    """SO1 of the fixture has no customer_id: a walk-in sale (Task 32 gives them their own member)."""
+def test_walk_in_sales_share_one_walk_in_member_and_make_no_placeholder(db):
+    """SO1 of the fixture has no customer_id: a walk-in sale. The load adds the walk-in member once (not
+    counted as a customer); it is valid on every date and its tier is 'Walk-in'."""
     cur, _, run_id = db
     assert load_dim_customer(cur, run_id) == NOTHING
-    assert cur.execute("SELECT COUNT(*) FROM gold.dim_customer").fetchone()[0] == 0
+    walk_in = [(-1, 1, "Walk-in", None, None, "Walk-in", False, FIRST_DAY, OPEN_END, True)]
+    assert versions(cur, "WALK-IN") == walk_in
+    assert cur.execute("SELECT COUNT(*) FROM gold.dim_customer").fetchone()[0] == 1  # no placeholder
+    assert load_dim_customer(cur, new_run(cur)) == NOTHING
+    assert versions(cur, "WALK-IN") == walk_in  # made once, never changed
+
+
+@pytest.mark.parametrize("sent_by", ["crm", "sale"])
+def test_the_walk_in_id_is_reserved_a_customer_with_it_stops_the_load(db, sent_by):
+    """'WALK-IN' never mixes a real customer with walk-in sales: the CHECK fails the whole load, whether the
+    CRM sends that id or a sale uses it (which would make a placeholder)."""
+    cur, make_file, run_id = db
+    load_dim_customer(cur, run_id)
+    if sent_by == "crm":
+        add_customer(cur, make_file, run_id, "WALK-IN")
+    else:
+        add_sale(cur, make_file, run_id, "SO7", "WALK-IN")
+    # the placeholder hits the member's id (unique key) or its CHECK: refused either way
+    with pytest.raises(
+        pyodbc.IntegrityError, match="CK_gold_dim_customer_walk_in|UQ_gold_dim_customer_version"
+    ):
+        load_dim_customer(cur, new_run(cur))
+
+
+@pytest.mark.parametrize(
+    "change_sql, where",
+    [
+        ("loyalty_tier = 'Gold'", "customer_key = -1"),  # the member's values are fixed
+        ("city = 'Austin'", "customer_key = -1"),
+        ("loyalty_tier = 'Walk-in'", "customer_id = 'C1'"),  # a customer cannot look like a walk-in
+    ],
+)
+def test_the_walk_in_member_cannot_change_and_no_customer_can_look_like_it(db, change_sql, where):
+    cur, make_file, run_id = db
+    add_customer(cur, make_file, run_id)
+    load_dim_customer(cur, run_id)
+    with pytest.raises(pyodbc.IntegrityError, match="CK_gold_dim_customer_walk_in"):
+        cur.execute(f"UPDATE gold.dim_customer SET {change_sql} WHERE {where}")
 
 
 def test_a_customer_missing_from_silver_is_never_deleted(db):
@@ -261,5 +300,5 @@ def test_a_customer_has_at_most_one_current_version(db):
             "INSERT gold.dim_customer (customer_id, version_number, first_name, last_name, loyalty_tier, "
             "is_inferred, valid_from, valid_to, is_current, inserted_run_id) "
             "SELECT customer_id, 2, first_name, last_name, loyalty_tier, 0, '2026-11-29', valid_to, 1, "
-            "inserted_run_id FROM gold.dim_customer"
+            "inserted_run_id FROM gold.dim_customer WHERE customer_id = 'C1'"
         )

@@ -1,6 +1,6 @@
 # 0023. Sales fact: one row per order line, version keys, amounts stored, upsert by silver row hash
 
-- Status: Proposed
+- Status: Proposed (decision 3 superseded by ADR 0025: walk-in member)
 - Date: 2026-12-18
 
 ## Context
