@@ -297,16 +297,31 @@ IF COL_LENGTH(N'audit.dq_score', N'files_rejected') IS NULL
         CONSTRAINT DF_audit_dq_score_files_rejected DEFAULT 0;
 GO
 
--- High-water mark per incremental process (e.g. 'gold.fact_sales'): the highest file_id
--- already processed. file_id only grows and every silver row keeps the file_id that
--- last wrote it, so "silver rows with file_id > mark" also picks up corrections.
--- Move the mark in the same transaction as the load it describes.
+-- High-water mark per incremental process (e.g. 'gold.fact_sales', Task 33, ADR 0026): the last run whose
+-- silver changes the process has loaded. Every silver row keeps the run_id of the run that last inserted or
+-- updated it, so "silver rows with run_id > last_run_id" are exactly the new and changed rows, corrections and
+-- late returns included (a late return keeps the file_id of its old file, so file_id cannot be the mark).
+-- audit.usp_move_watermark moves it in the same transaction as the load it describes.
 IF OBJECT_ID(N'audit.watermark') IS NULL
 CREATE TABLE audit.watermark (
     process_name      varchar(100) NOT NULL CONSTRAINT PK_audit_watermark PRIMARY KEY,
-    last_file_id      int          NOT NULL CONSTRAINT DF_audit_watermark_last DEFAULT 0,
-    last_landing_date date         NULL,             -- landing date of that file, for freshness
-    last_run_id       int          NULL CONSTRAINT FK_audit_watermark_run REFERENCES audit.etl_run (run_id),
+    last_run_id       int          NOT NULL CONSTRAINT FK_audit_watermark_run REFERENCES audit.etl_run (run_id),
+    last_landing_date date         NOT NULL,         -- as_of_date of that run, for freshness
+    rows_read         int          NOT NULL,         -- silver rows the last load read (new and changed only)
     updated_at        datetime2(3) NOT NULL CONSTRAINT DF_audit_watermark_updated DEFAULT SYSDATETIME()
 );
+GO
+
+-- Upgrade for databases built before Task 33: the mark was planned on file_id (never written, so the table is
+-- empty) and is the run now.
+IF COL_LENGTH(N'audit.watermark', N'last_file_id') IS NOT NULL
+BEGIN
+    IF EXISTS (SELECT 1 FROM audit.watermark)
+        THROW 50011, N'audit.watermark: the upgrade needs an empty table.', 1;
+    ALTER TABLE audit.watermark DROP CONSTRAINT DF_audit_watermark_last;
+    ALTER TABLE audit.watermark DROP COLUMN last_file_id;
+    ALTER TABLE audit.watermark ALTER COLUMN last_run_id int NOT NULL;
+    ALTER TABLE audit.watermark ALTER COLUMN last_landing_date date NOT NULL;
+    ALTER TABLE audit.watermark ADD rows_read int NOT NULL;
+END;
 GO

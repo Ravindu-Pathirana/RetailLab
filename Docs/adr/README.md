@@ -31,6 +31,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0023 | [Sales fact: one row per order line, version keys, amounts stored, upsert by silver row hash](0023-sales-fact.md) | Proposed |
 | 0024 | [Returns fact: one row per return line, keys of the returned sale line, returned value stored](0024-returns-fact.md) | Proposed |
 | 0025 | [Walk-in sales: one fixed walk-in member (customer key -1) in the customer dimension](0025-walk-in-member.md) | Proposed |
+| 0026 | [Incremental gold loads: a watermark on the silver run_id, moved with the load](0026-incremental-watermarks.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 

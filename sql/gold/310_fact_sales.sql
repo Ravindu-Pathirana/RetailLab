@@ -22,7 +22,8 @@
 -- Load: gold.usp_load_fact_sales inserts silver lines the fact does not have and updates the lines whose
 -- silver row_hash changed (corrections). The dimensions must be loaded first; a line whose date, store,
 -- product or customer is not in its dimension stops the load with an error, so no sale is ever dropped.
--- Task 33 adds a watermark so that only silver lines loaded since the last run are read.
+-- Incremental (Task 33, ADR 0026): it reads only the silver lines written by runs after its watermark
+-- (silver.sales_line.run_id > audit.watermark 'gold.fact_sales') and moves the mark in the same transaction.
 
 IF OBJECT_ID(N'gold.fact_sales') IS NULL
 CREATE TABLE gold.fact_sales (
@@ -86,10 +87,12 @@ GO
 -- run after the dimensions (pipeline wiring: Task 67).
 --   @rows_inserted  sale lines new to the fact
 --   @rows_updated   sale lines corrected in silver since they were copied (the new values replace the old)
+--   @rows_read      silver lines read: those written since the last load (new, corrected or sent again)
 CREATE OR ALTER PROCEDURE gold.usp_load_fact_sales
     @run_id        int,
     @rows_inserted int = NULL OUTPUT,
-    @rows_updated  int = NULL OUTPUT
+    @rows_updated  int = NULL OUTPUT,
+    @rows_read     int = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -98,14 +101,21 @@ BEGIN
     IF @run_id IS NULL
         THROW 50101, N'gold.usp_load_fact_sales: @run_id is required.', 1;
 
-    -- the silver lines to write: not in the fact yet, or changed since they were copied
+    -- the silver lines written since the last load (watermark), then only those not in the fact yet or changed
+    -- since they were copied (a line sent again with the same values is read but not written)
+    DECLARE @mark int = audit.fn_watermark(N'gold.fact_sales');
+
     SELECT s.order_id, s.line_number, s.order_date, s.store_code, s.customer_id, s.product_sku,
            s.payment_method, s.quantity, s.unit_price, s.discount_pct, s.net_sales, s.landing_date, s.row_hash,
-           CAST(CASE WHEN f.order_id IS NULL THEN 0 ELSE 1 END AS bit) AS is_update
+           CAST(CASE WHEN f.order_id IS NULL THEN 0 ELSE 1 END AS bit) AS is_update,
+           f.source_row_hash AS fact_row_hash
     INTO #todo
     FROM silver.sales_line AS s
     LEFT JOIN gold.fact_sales AS f ON f.order_id = s.order_id AND f.line_number = s.line_number
-    WHERE f.order_id IS NULL OR f.source_row_hash <> s.row_hash;
+    WHERE s.run_id > @mark;
+    SET @rows_read = @@ROWCOUNT;
+
+    DELETE #todo WHERE is_update = 1 AND fact_row_hash = row_hash;
 
     -- their dimension keys: the product and customer versions valid on the order date; a walk-in sale gets the
     -- walk-in member ('WALK-IN', valid on every date)
@@ -167,6 +177,9 @@ BEGIN
     WHERE k.is_update = 0
     ORDER BY k.date_key;
     SET @rows_inserted = @@ROWCOUNT;
+
+    -- with the writes: a failed load leaves the mark where it was, so the next run reads these lines again
+    EXEC audit.usp_move_watermark N'gold.fact_sales', @run_id, @rows_read;
 
     COMMIT;
 END;

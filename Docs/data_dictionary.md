@@ -134,6 +134,7 @@ The loyalty customers, with history, and one walk-in member. Built by `sql/gold/
   The first load adds it. Its values cannot change, and no CRM customer or sale may use the id `WALK-IN`
   (CHECK `CK_gold_dim_customer_walk_in`): such a row stops the load instead of being counted as walk-in.
 - **Load:** `gold.usp_load_dim_customer @run_id` writes only new and changed customers and new placeholders.
+  For placeholders it reads only the sale lines written since its last run (watermark, ADR 0026).
   Nothing is deleted.
 - With the provided data: 2,500 customers on Day 0; the deltas add 92 customers and 162 versions (98 tier,
   63 city and state, 1 tier and city); 5 customers buy on 29 Nov before the CRM sends them on 30 Nov
@@ -175,7 +176,8 @@ The sales. Built by `sql/gold/310_fact_sales.sql` (Task 30, ADR 0023).
   away from zero; totals sum the rounded lines; returns are not deducted. CHECK constraints keep the amounts
   consistent with each other.
 - **Load:** `gold.usp_load_fact_sales @run_id`, after the dimensions. A line whose date, store, product or
-  customer is not in its dimension stops the load (error 50102); no line is dropped.
+  customer is not in its dimension stops the load (error 50102); no line is dropped. Incremental: it reads only
+  the silver lines written since its last run (watermark in `audit.watermark`, ADR 0026).
 - With the provided data: 166,865 lines (165,264 on Day 0), net sales 4,980,576.86, the same as silver to the
   cent; 24,675 walk-in lines with net sales 724,108.79 (walk-in share 14.54%); 4 corrections on 1 Dec.
 
@@ -225,7 +227,9 @@ The returns. Built by `sql/gold/311_fact_returns.sql` (Task 31, ADR 0024).
   date (the returns history covers one year, the sales history three). Query in `sql/README.md`.
 - **Load:** `gold.usp_load_fact_returns @run_id`, after `gold.fact_sales`. A return whose sale line or return
   date is not in gold stops the load (error 50112); no return is dropped. A corrected sale line updates its
-  returns too (new value per unit, new versions).
+  returns too (new value per unit, new versions). Incremental: it reads only the return lines written since
+  its last run, and the returns of sale lines written since then; it runs after `gold.fact_sales` has loaded
+  the same run (ADR 0026).
 - With the provided data: 3,277 return lines (2,761 on Day 0), 4,411 units, returned value 73,810.68, the same
   as recomputed from silver; 479 returns of walk-in sales; 3 late returns loaded on the day their sale line
   arrived; return rate 4.06% (4,411 of 108,643 units sold since 29 Nov 2025).

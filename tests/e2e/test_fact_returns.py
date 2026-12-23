@@ -106,8 +106,9 @@ def test_a_return_points_at_the_versions_of_its_sale_not_of_the_return_date(db):
     load_all(cur, run_id)
     change_product(cur, "2026-11-29", unit_cost=Decimal("1.50"))
     change_customer(cur, "2026-11-29", "C1", loyalty_tier="Gold")
-    add_return(cur, make_file, run_id, "RT2", "SO2", 1, return_date="2026-11-30", landing_date="2026-11-30")
-    assert load_all(cur, new_run(cur), "2026-11-30") == (1, 0)
+    later = new_run(cur)  # silver stamps the rows it writes with its run: the watermark finds them
+    add_return(cur, make_file, later, "RT2", "SO2", 1, return_date="2026-11-30", landing_date="2026-11-30")
+    assert load_all(cur, later, "2026-11-30") == (1, 0)
     found = returned(
         cur,
         "RT2",
@@ -121,9 +122,12 @@ def test_a_return_points_at_the_versions_of_its_sale_not_of_the_return_date(db):
 def test_a_correction_of_the_return_updates_the_row_in_place(db):
     cur, _, run_id = db
     load_all(cur, run_id)
-    cur.execute("UPDATE silver.return_line SET quantity = 2, reason = NULL, landing_date = '2026-12-01'")
     later = new_run(cur)
-    assert load_fact_returns(cur, later) == (0, 1)
+    cur.execute(
+        "UPDATE silver.return_line SET quantity = 2, reason = NULL, landing_date = '2026-12-01', run_id = ?",
+        later,
+    )
+    assert load_all(cur, later, "2026-12-01") == (0, 1)
     assert cur.execute("SELECT COUNT(*) FROM gold.fact_returns").fetchone()[0] == 1
     assert returned(cur, "RT0", "quantity, returned_value, reason, updated_run_id") == (
         2,
@@ -137,26 +141,42 @@ def test_a_correction_of_the_sale_line_updates_its_returns(db):
     """A corrected sale changes the net sales per unit, so the returned value follows it."""
     cur, _, run_id = db
     load_all(cur, run_id)
+    later = new_run(cur)
     cur.execute(
-        "UPDATE silver.sales_line SET unit_price = 3.00, landing_date = '2026-12-01' WHERE order_id = 'SO1'"
+        "UPDATE silver.sales_line SET unit_price = 3.00, landing_date = '2026-12-01', run_id = ? "
+        "WHERE order_id = 'SO1'",
+        later,
     )
-    assert load_all(cur, new_run(cur), "2026-12-01") == (0, 1)
+    # the return itself is unchanged in silver: it is read because its sale line was written by this run
+    assert load_all(cur, later, "2026-12-01") == (0, 1)
     assert returned(cur) == (1, Decimal("3.00"))  # 1 x 6.00 / 2
 
 
 def test_a_second_load_with_nothing_new_writes_nothing(db):
     cur, _, run_id = db
     load_all(cur, run_id)
-    assert load_fact_returns(cur, new_run(cur)) == (0, 0)
+    assert load_all(cur, new_run(cur)) == (0, 0)
+
+
+def test_returns_wait_until_the_sales_fact_has_loaded_the_same_run(db):
+    """A corrected sale must be in gold before its returns are recalculated."""
+    cur, make_file, run_id = db
+    load_all(cur, run_id)
+    later = new_run(cur)
+    add_sale(cur, make_file, later, "SO2")
+    add_return(cur, make_file, later, "RT2", "SO2", 1)
+    with pytest.raises(pyodbc.Error, match=r"load gold\.fact_sales for this run first.*50113"):
+        load_fact_returns(cur, later)  # fact_sales not loaded for this run
 
 
 def test_a_return_whose_sale_line_is_not_in_gold_stops_the_load_and_nothing_is_dropped(db):
+    """Cannot happen through silver (RETURN_ORDER_ORPHAN): the last line of defence."""
     cur, make_file, run_id = db
     load_all(cur, run_id)
-    add_sale(cur, make_file, run_id, "SO2")
-    add_return(cur, make_file, run_id, "RT2", "SO2", 1)
+    later = new_run(cur)
+    add_return(cur, make_file, later, "RT2", "SO9", 1)  # a sale line silver does not have
     with pytest.raises(pyodbc.Error, match=r"date 0, sale line 1.*Load gold\.dim_date.*50112"):
-        load_fact_returns(cur, new_run(cur))  # fact_sales not loaded with the new sale
+        load_all(cur, later)
 
 
 def test_a_load_without_a_run_is_refused(db):

@@ -19,7 +19,10 @@
 -- silver row_hash changed or whose sale line changed in gold.fact_sales since they were copied (a corrected
 -- sale changes the per-unit value and can move to other versions). gold.fact_sales must be loaded first; a
 -- return whose sale line or return date is missing stops the load with an error, so no return is dropped.
--- Task 33 adds a watermark so that only rows changed since the last run are read.
+-- Incremental (Task 33, ADR 0026): it reads only the return lines written by runs after its watermark
+-- ('gold.fact_returns') and the returns of sale lines written since then (a corrected sale changes its
+-- returns' value), and moves the mark in the same transaction. It runs only after gold.fact_sales has loaded
+-- the same run, so a corrected sale line is already in gold when its returns are recalculated.
 
 IF OBJECT_ID(N'gold.fact_returns') IS NULL
 CREATE TABLE gold.fact_returns (
@@ -78,10 +81,12 @@ GO
 -- every run after gold.usp_load_fact_sales (pipeline wiring: Task 67).
 --   @rows_inserted  return lines new to the fact
 --   @rows_updated   return lines corrected in silver, or whose sale line was corrected, since they were copied
+--   @rows_read      silver return lines read: written since the last load, or their sale line was
 CREATE OR ALTER PROCEDURE gold.usp_load_fact_returns
     @run_id        int,
     @rows_inserted int = NULL OUTPUT,
-    @rows_updated  int = NULL OUTPUT
+    @rows_updated  int = NULL OUTPUT,
+    @rows_read     int = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -90,19 +95,32 @@ BEGIN
     IF @run_id IS NULL
         THROW 50111, N'gold.usp_load_fact_returns: @run_id is required.', 1;
 
-    -- the silver return lines to write, with their sale line in gold (NULL when fact_sales was not loaded) and
-    -- their return date key: not in the fact yet, changed in silver, or their sale line changed in gold
+    -- returns follow their sale lines: gold.fact_sales must have loaded this run first
+    IF audit.fn_watermark(N'gold.fact_sales') < @run_id
+        THROW 50113, N'gold.usp_load_fact_returns: load gold.fact_sales for this run first.', 1;
+
+    -- the silver return lines written since the last load (watermark), or whose sale line was, with their sale
+    -- line in gold (NULL when it is missing) and their return date key
+    DECLARE @mark int = audit.fn_watermark(N'gold.fact_returns');
+
     SELECT r.return_id, r.order_id, r.line_number, r.reason, r.quantity, r.landing_date, r.row_hash,
            dd.date_key, s.store_key, s.product_key, s.customer_key, s.is_walk_in,
            s.quantity AS sold_quantity, s.net_sales AS sale_net_sales, s.source_row_hash AS sale_row_hash,
-           CAST(CASE WHEN f.return_id IS NULL THEN 0 ELSE 1 END AS bit) AS is_update
+           CAST(CASE WHEN f.return_id IS NULL THEN 0 ELSE 1 END AS bit) AS is_update,
+           f.source_row_hash AS fact_row_hash, f.sale_row_hash AS fact_sale_row_hash
     INTO #keyed
     FROM silver.return_line AS r
     LEFT JOIN gold.fact_returns AS f ON f.return_id = r.return_id
     LEFT JOIN gold.fact_sales AS s ON s.order_id = r.order_id AND s.line_number = r.line_number
     LEFT JOIN gold.dim_date AS dd ON dd.calendar_date = r.return_date
-    WHERE f.return_id IS NULL OR f.source_row_hash <> r.row_hash
-       OR s.source_row_hash IS NULL OR f.sale_row_hash <> s.source_row_hash;
+    WHERE r.run_id > @mark
+       OR EXISTS (SELECT 1 FROM silver.sales_line AS sl
+                  WHERE sl.order_id = r.order_id AND sl.line_number = r.line_number AND sl.run_id > @mark);
+    SET @rows_read = @@ROWCOUNT;
+
+    -- written: not in the fact yet, changed in silver, or their sale line changed in gold
+    DELETE #keyed
+    WHERE is_update = 1 AND fact_row_hash = row_hash AND fact_sale_row_hash = sale_row_hash;
 
     -- a return without its sale line or date means fact_sales or dim_date was not loaded first: stop, drop
     -- nothing (silver only holds returns of known sale lines, RETURN_ORDER_ORPHAN)
@@ -146,6 +164,9 @@ BEGIN
     WHERE k.is_update = 0
     ORDER BY k.date_key;
     SET @rows_inserted = @@ROWCOUNT;
+
+    -- with the writes: a failed load leaves the mark where it was, so the next run reads these lines again
+    EXEC audit.usp_move_watermark N'gold.fact_returns', @run_id, @rows_read;
 
     COMMIT;
 END;

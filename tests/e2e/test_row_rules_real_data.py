@@ -1,8 +1,8 @@
 """The whole real dataset through the row rules, the silver load, reconciliation and the DQ score
 (Tasks 19-24, ADR 0012-0017), the calendar gold.dim_date sized from it (Task 26, ADR 0019) and
 the dimensions gold.dim_store, gold.dim_product and gold.dim_customer and the facts gold.fact_sales and
-gold.fact_returns loaded at the end of each day, walk-in sales on the walk-in member (Tasks 27-32, ADR
-0020-0025).
+gold.fact_returns loaded at the end of each day, walk-in sales on the walk-in member, each gold load
+reading only the silver rows written since its watermark (Tasks 27-33, ADR 0020-0026).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
 the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
@@ -213,6 +213,9 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
 
         fact_days = {}  # gold.fact_sales after each day (Task 30): (inserted, updated, rows)
         return_days = {}  # gold.fact_returns after each day (Task 31): (inserted, updated, rows)
+        # silver rows read by the incremental loads each day (Task 33): (customer sale lines for placeholders,
+        # sale lines, return lines), and whether every watermark moved to that day's run
+        watermark_days = {}
 
         def gold_day(landing_date, run_id):
             cur.execute("EXEC gold.usp_load_dim_date ?", str(landing_date))  # before any fact
@@ -246,6 +249,18 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
             return_days[str(landing_date)] = (
                 *load_fact_returns(cur, run_id),
                 cur.execute("SELECT COUNT(*) FROM gold.fact_returns").fetchone()[0],
+            )
+            read = dict(cur.execute("SELECT process_name, rows_read FROM audit.watermark").fetchall())
+            moved = cur.execute(
+                "SELECT COUNT(*) FROM audit.watermark WHERE last_run_id = ? AND last_landing_date = ?",
+                run_id,
+                landing_date,
+            ).fetchone()[0]
+            watermark_days[str(landing_date)] = (
+                read["gold.dim_customer"],
+                read["gold.fact_sales"],
+                read["gold.fact_returns"],
+                moved == 3,
             )
 
         findings, loads, _ = load_day_by_day(cur, run_ids, after_day=gold_day)
@@ -581,6 +596,18 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
         "Gold": (18403, Decimal("549433.69")),
         "Platinum": (6133, Decimal("180319.62")),
         "Walk-in": (24675, Decimal("724108.79")),
+    }
+    # "Each daily run processes only new and changed data" (4.6): after Day 0 every gold load reads only the
+    # rows of its own day; 30 Nov read 148 sale lines (4 of them corrected on 1 Dec, which reads 184 new + 4)
+    assert watermark_days == {
+        "2026-11-27": (140825, 165264, 2761, True),
+        "2026-11-28": (244, 282, 75, True),
+        "2026-11-29": (202, 243, 78, True),
+        "2026-11-30": (127, 148, 75, True),
+        "2026-12-01": (165, 188, 72, True),
+        "2026-12-02": (149, 178, 73, True),
+        "2026-12-03": (196, 237, 73, True),
+        "2026-12-04": (285, 329, 70, True),
     }
     # the returns fact (Task 31): every silver return line once; no return or its sale line was corrected
     assert return_days == {

@@ -124,9 +124,10 @@ def test_cost_of_sales_uses_the_product_version_valid_on_the_order_date(db):
     cur, make_file, run_id = db
     load_gold(cur, run_id)
     change_product(cur, "2026-11-29", unit_cost=Decimal("1.50"))
-    add_sale(cur, make_file, run_id, "SO2", order_date="2026-11-28", quantity=2, landing_date="2026-11-30")
-    add_sale(cur, make_file, run_id, "SO3", order_date="2026-11-29", quantity=2, landing_date="2026-11-30")
-    assert load_gold(cur, new_run(cur), "2026-11-30") == (2, 0)
+    later = new_run(cur)  # silver stamps the rows it writes with its run: the watermark finds them
+    add_sale(cur, make_file, later, "SO2", order_date="2026-11-28", quantity=2, landing_date="2026-11-30")
+    add_sale(cur, make_file, later, "SO3", order_date="2026-11-29", quantity=2, landing_date="2026-11-30")
+    assert load_gold(cur, later, "2026-11-30") == (2, 0)
     version = "(SELECT version_number FROM gold.dim_product AS p WHERE p.product_key = f.product_key)"
     found = {
         r.order_id: (r.v, r.unit_cost, r.cost_of_sales)
@@ -158,13 +159,14 @@ def test_a_customer_sale_points_at_the_tier_valid_on_the_order_date(db):
     add_customer(cur, make_file, run_id, "C1", tier="Silver")
     load_gold(cur, run_id)
     change_customer(cur, "2026-11-29", "C1", loyalty_tier="Gold")
+    later = new_run(cur)
     add_sale(
-        cur, make_file, run_id, "SO2", customer_id="C1", order_date="2026-11-28", landing_date="2026-11-29"
+        cur, make_file, later, "SO2", customer_id="C1", order_date="2026-11-28", landing_date="2026-11-29"
     )
     add_sale(
-        cur, make_file, run_id, "SO3", customer_id="C1", order_date="2026-11-29", landing_date="2026-11-29"
+        cur, make_file, later, "SO3", customer_id="C1", order_date="2026-11-29", landing_date="2026-11-29"
     )
-    load_gold(cur, new_run(cur), "2026-11-29")
+    load_gold(cur, later, "2026-11-29")
     tiers = cur.execute(
         "SELECT f.order_id, c.loyalty_tier, f.is_walk_in FROM gold.fact_sales AS f "
         "JOIN gold.dim_customer AS c ON c.customer_key = f.customer_key ORDER BY f.order_id"
@@ -234,10 +236,12 @@ def test_a_correction_updates_the_line_in_place(db):
     """The brief: corrected order lines show the new quantity in a single row."""
     cur, _, run_id = db
     load_gold(cur, run_id)
-    cur.execute(
-        "UPDATE silver.sales_line SET quantity = 5, landing_date = '2026-12-01' WHERE order_id = 'SO1'"
-    )
     later = new_run(cur)
+    cur.execute(
+        "UPDATE silver.sales_line SET quantity = 5, landing_date = '2026-12-01', run_id = ? "
+        "WHERE order_id = 'SO1'",
+        later,
+    )
     assert load_gold(cur, later, "2026-12-01") == (0, 1)
     assert cur.execute("SELECT COUNT(*) FROM gold.fact_sales").fetchone()[0] == 1
     assert line(cur) == (5, *dollars("10.00", "0.00", "10.00", "1.00", "5.00", "5.00"), False)
@@ -249,8 +253,12 @@ def test_a_correction_of_the_order_date_moves_the_line_to_that_days_versions(db)
     load_gold(cur, run_id)
     change_product(cur, "2026-11-29", unit_cost=Decimal("1.50"))
     load_gold(cur, new_run(cur), "2026-11-29")
-    cur.execute("UPDATE silver.sales_line SET order_date = '2026-11-30', landing_date = '2026-12-01'")
-    assert load_gold(cur, new_run(cur), "2026-12-01") == (0, 1)
+    later = new_run(cur)
+    cur.execute(
+        "UPDATE silver.sales_line SET order_date = '2026-11-30', landing_date = '2026-12-01', run_id = ?",
+        later,
+    )
+    assert load_gold(cur, later, "2026-12-01") == (0, 1)
     assert line(cur, "SO1", "date_key, unit_cost") == (20261130, Decimal("1.50"))
 
 
@@ -270,10 +278,11 @@ def test_a_line_whose_dimension_is_not_loaded_stops_the_load_and_nothing_is_drop
         make_file("store_master"),
         run_id,
     )
-    add_sale(cur, make_file, run_id, "SO2")
+    later = new_run(cur)
+    add_sale(cur, make_file, later, "SO2")
     cur.execute("UPDATE silver.sales_line SET store_code = 'STR013' WHERE order_id = 'SO2'")
     with pytest.raises(pyodbc.Error, match=r"store 1.*Load gold\.dim_date.*50102"):
-        load_fact_sales(cur, new_run(cur))  # dim_store not loaded with the new store
+        load_fact_sales(cur, later)  # dim_store not loaded with the new store
 
 
 def test_a_load_without_a_run_is_refused(db):

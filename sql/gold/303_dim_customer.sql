@@ -23,7 +23,9 @@
 -- first run. 'WALK-IN' is reserved: a CHECK keeps the member's values fixed and refuses that id for anyone
 -- else, so a CRM customer or a sale with that id stops the load instead of being mixed with walk-in sales.
 --
--- Incremental: only customers whose tracked values differ from silver are written; nothing is deleted.
+-- Incremental: only customers whose tracked values differ from silver are written; nothing is deleted. The
+-- CRM side is compared in full (a few thousand rows); the sales side, read for placeholders, only from the sale
+-- lines written since the last load (watermark 'gold.dim_customer', Task 33, ADR 0026).
 
 IF OBJECT_ID(N'gold.dim_customer') IS NULL
 CREATE TABLE gold.dim_customer (
@@ -89,13 +91,15 @@ GO
 --                       landing date the current version started
 --   @rows_inferred      placeholders added for customers seen in sales before the CRM sent them
 --   @rows_completed     placeholders filled in because the CRM has now sent the customer
+--   @rows_read          sale lines read for placeholders: those written since the last load
 CREATE OR ALTER PROCEDURE gold.usp_load_dim_customer
     @run_id            int,
     @rows_inserted     int = NULL OUTPUT,
     @rows_new_versions int = NULL OUTPUT,
     @rows_updated      int = NULL OUTPUT,
     @rows_inferred     int = NULL OUTPUT,
-    @rows_completed    int = NULL OUTPUT
+    @rows_completed    int = NULL OUTPUT,
+    @rows_read         int = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -105,7 +109,14 @@ BEGIN
         THROW 50091, N'gold.usp_load_dim_customer: @run_id is required.', 1;
 
     DECLARE @first_day date = '19000101', @open_end date = '99991231', @now datetime2(3) = SYSDATETIME(),
-            @n int;
+            @n int, @mark int = audit.fn_watermark(N'gold.dim_customer');
+
+    -- the customer ids of the sale lines written since the last load: only they can need a placeholder
+    SELECT customer_id
+    INTO #sold
+    FROM silver.sales_line
+    WHERE run_id > @mark AND customer_id IS NOT NULL;
+    SET @rows_read = @@ROWCOUNT;
 
     BEGIN TRANSACTION;
 
@@ -196,11 +207,13 @@ BEGIN
                               is_inferred, valid_from, valid_to, is_current, source_updated_at, inserted_run_id)
     SELECT x.customer_id, 1, N'Unknown', N'Unknown', NULL, NULL, 'Unknown', 1, @first_day, @open_end, 1, NULL,
            @run_id
-    FROM (SELECT DISTINCT customer_id FROM silver.sales_line WHERE customer_id IS NOT NULL) AS x
+    FROM (SELECT DISTINCT customer_id FROM #sold) AS x
     WHERE NOT EXISTS (SELECT 1 FROM gold.dim_customer AS d
                       WHERE d.customer_id = x.customer_id AND d.customer_key <> -1)  -- 'WALK-IN': CHECK fails
     ORDER BY x.customer_id;
     SET @rows_inferred = @@ROWCOUNT;
+
+    EXEC audit.usp_move_watermark N'gold.dim_customer', @run_id, @rows_read;
 
     COMMIT;
 END;
