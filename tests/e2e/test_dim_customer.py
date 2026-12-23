@@ -217,8 +217,9 @@ def test_a_placeholder_waits_as_long_as_the_crm_does_and_is_made_once(db):
     cur, make_file, run_id = db
     add_sale(cur, make_file, run_id, "SO7", "C9")
     load_dim_customer(cur, run_id)
-    add_sale(cur, make_file, run_id, "SO8", "C9", "2026-11-30")
-    assert load_dim_customer(cur, new_run(cur)) == NOTHING
+    later = new_run(cur)
+    add_sale(cur, make_file, later, "SO8", "C9", "2026-11-30")
+    assert load_dim_customer(cur, later) == NOTHING
     assert len(versions(cur, "C9")) == 1
 
 
@@ -240,15 +241,16 @@ def test_the_walk_in_id_is_reserved_a_customer_with_it_stops_the_load(db, sent_b
     CRM sends that id or a sale uses it (which would make a placeholder)."""
     cur, make_file, run_id = db
     load_dim_customer(cur, run_id)
+    later = new_run(cur)
     if sent_by == "crm":
-        add_customer(cur, make_file, run_id, "WALK-IN")
+        add_customer(cur, make_file, later, "WALK-IN")
     else:
-        add_sale(cur, make_file, run_id, "SO7", "WALK-IN")
+        add_sale(cur, make_file, later, "SO7", "WALK-IN")
     # the placeholder hits the member's id (unique key) or its CHECK: refused either way
     with pytest.raises(
         pyodbc.IntegrityError, match="CK_gold_dim_customer_walk_in|UQ_gold_dim_customer_version"
     ):
-        load_dim_customer(cur, new_run(cur))
+        load_dim_customer(cur, later)
 
 
 @pytest.mark.parametrize(

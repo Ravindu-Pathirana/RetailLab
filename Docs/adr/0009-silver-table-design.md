@@ -1,6 +1,6 @@
 # 0009. Silver tables: current state, business key as primary key, rules as constraints
 
-- Status: Proposed
+- Status: Proposed (the gold watermark is on `run_id`, not `file_id`: ADR 0026)
 - Date: 2026-12-16
 
 ## Context

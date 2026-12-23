@@ -184,9 +184,16 @@ CREATE TABLE silver.sales_line (
 );
 GO
 
--- Gold loads incrementally: "silver rows with file_id > watermark" (audit.watermark).
+-- Rows of one file (lineage, checks by file).
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_silver_sales_line_file')
 CREATE INDEX IX_silver_sales_line_file ON silver.sales_line (file_id);
+GO
+
+-- Gold loads incrementally (Task 33, ADR 0026): "silver rows with run_id > the watermark". run_id is the run
+-- that last inserted or updated the row, so it also finds corrections. file_id would not: a late return loaded
+-- by silver.usp_recheck_late_returns keeps the file_id of its old file.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_silver_sales_line_run')
+CREATE INDEX IX_silver_sales_line_run ON silver.sales_line (run_id);
 GO
 
 -- One return line. reason NULL is allowed: 7 returns arrive with "reason": null (a warning, Task 20);
@@ -227,4 +234,8 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_silver_return_line_file')
 CREATE INDEX IX_silver_return_line_file ON silver.return_line (file_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_silver_return_line_run')
+CREATE INDEX IX_silver_return_line_run ON silver.return_line (run_id);
 GO
