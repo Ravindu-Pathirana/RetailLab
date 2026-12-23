@@ -6,7 +6,8 @@
 -- Keys: date_key (gold.dim_date), store_key (gold.dim_store, Type 1), and the VERSION of the product and the
 -- customer valid on the order date (order_date BETWEEN valid_from AND valid_to, ADR 0021 / 0022). A sale of a
 -- customer the CRM has not sent yet points at its placeholder, which is filled in later with the same key.
--- customer_key is NULL for walk-in sales (is_walk_in = 1) until Task 32 adds a walk-in member.
+-- A walk-in sale (no customer_id, is_walk_in = 1) points at the walk-in member, customer_key -1 (Task 32,
+-- ADR 0025): every line has a customer key, and walk-in sales are reported as walk-in.
 --
 -- Amounts follow the brief's metric definitions, in US dollars:
 --   gross_sales     = quantity x unit_price
@@ -30,8 +31,8 @@ CREATE TABLE gold.fact_sales (
     date_key        int           NOT NULL CONSTRAINT FK_gold_fact_sales_date REFERENCES gold.dim_date (date_key),
     store_key       int           NOT NULL CONSTRAINT FK_gold_fact_sales_store REFERENCES gold.dim_store (store_key),
     product_key     int           NOT NULL CONSTRAINT FK_gold_fact_sales_product REFERENCES gold.dim_product (product_key),
-    customer_key    int           NULL CONSTRAINT FK_gold_fact_sales_customer REFERENCES gold.dim_customer (customer_key),
-    is_walk_in      bit           NOT NULL,  -- no customer_id on the sale
+    customer_key    int           NOT NULL CONSTRAINT FK_gold_fact_sales_customer REFERENCES gold.dim_customer (customer_key),
+    is_walk_in      bit           NOT NULL,  -- no customer_id on the sale: customer_key = -1, the walk-in member
     payment_method  varchar(20)   NOT NULL,  -- Card / Cash / Mobile Wallet / Gift Card
     quantity        int           NOT NULL,
     unit_price      decimal(10,2) NOT NULL,
@@ -50,7 +51,8 @@ CREATE TABLE gold.fact_sales (
     inserted_at     datetime2(3)  NOT NULL CONSTRAINT DF_gold_fact_sales_inserted DEFAULT SYSDATETIME(),
     updated_at      datetime2(3)  NULL,
     CONSTRAINT PK_gold_fact_sales PRIMARY KEY NONCLUSTERED (order_id, line_number),
-    CONSTRAINT CK_gold_fact_sales_walk_in CHECK (is_walk_in = 0 OR customer_key IS NULL),
+    CONSTRAINT CK_gold_fact_sales_walk_in CHECK ((is_walk_in = 1 AND customer_key = -1)
+                                              OR (is_walk_in = 0 AND customer_key <> -1)),
     CONSTRAINT CK_gold_fact_sales_amounts CHECK (
         gross_sales = quantity * unit_price
         AND discount_amount = gross_sales - net_sales
@@ -58,6 +60,20 @@ CREATE TABLE gold.fact_sales (
         AND gross_margin = net_sales - cost_of_sales
         AND is_below_cost = CASE WHEN net_sales < cost_of_sales THEN 1 ELSE 0 END)
 );
+GO
+
+-- Upgrade for databases built before Task 32 (ADR 0025): walk-in rows had an empty customer_key; now they point
+-- at the walk-in member (-1) and the key is required. Rows with an empty key must be loaded again first.
+IF COLUMNPROPERTY(OBJECT_ID(N'gold.fact_sales'), N'customer_key', 'AllowsNull') = 1
+BEGIN
+    IF EXISTS (SELECT 1 FROM gold.fact_sales WHERE customer_key IS NULL)
+        THROW 50109, N'gold.fact_sales has walk-in rows without the walk-in member: delete them and load again.', 1;
+    IF OBJECT_ID(N'gold.CK_gold_fact_sales_walk_in') IS NOT NULL
+        ALTER TABLE gold.fact_sales DROP CONSTRAINT CK_gold_fact_sales_walk_in;
+    ALTER TABLE gold.fact_sales ALTER COLUMN customer_key int NOT NULL;
+    ALTER TABLE gold.fact_sales ADD CONSTRAINT CK_gold_fact_sales_walk_in
+        CHECK ((is_walk_in = 1 AND customer_key = -1) OR (is_walk_in = 0 AND customer_key <> -1));
+END;
 GO
 
 -- Clustered by date: the report reads sales by period ("monthly sales by region and store"). A starting point;
@@ -91,7 +107,8 @@ BEGIN
     LEFT JOIN gold.fact_sales AS f ON f.order_id = s.order_id AND f.line_number = s.line_number
     WHERE f.order_id IS NULL OR f.source_row_hash <> s.row_hash;
 
-    -- their dimension keys: the product and customer versions valid on the order date
+    -- their dimension keys: the product and customer versions valid on the order date; a walk-in sale gets the
+    -- walk-in member ('WALK-IN', valid on every date)
     SELECT t.*, dd.date_key, ds.store_key, dp.product_key, dp.unit_cost, dc.customer_key
     INTO #keyed
     FROM #todo AS t
@@ -99,7 +116,7 @@ BEGIN
     LEFT JOIN gold.dim_store AS ds ON ds.store_code = t.store_code
     LEFT JOIN gold.dim_product AS dp ON dp.sku = t.product_sku
                                     AND t.order_date BETWEEN dp.valid_from AND dp.valid_to
-    LEFT JOIN gold.dim_customer AS dc ON dc.customer_id = t.customer_id
+    LEFT JOIN gold.dim_customer AS dc ON dc.customer_id = ISNULL(t.customer_id, 'WALK-IN')
                                      AND t.order_date BETWEEN dc.valid_from AND dc.valid_to;
 
     -- a line without its dimension row means a dimension was not loaded first: stop, drop nothing
@@ -107,7 +124,7 @@ BEGIN
     SELECT @no_date = SUM(CASE WHEN date_key IS NULL THEN 1 ELSE 0 END),
            @no_store = SUM(CASE WHEN store_key IS NULL THEN 1 ELSE 0 END),
            @no_product = SUM(CASE WHEN product_key IS NULL THEN 1 ELSE 0 END),
-           @no_customer = SUM(CASE WHEN customer_id IS NOT NULL AND customer_key IS NULL THEN 1 ELSE 0 END)
+           @no_customer = SUM(CASE WHEN customer_key IS NULL THEN 1 ELSE 0 END)
     FROM #keyed;
     IF @no_date + @no_store + @no_product + @no_customer > 0
     BEGIN

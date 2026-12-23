@@ -6,7 +6,7 @@
 --
 -- Keys: date_key = the RETURN date (gold.dim_date). store_key, product_key, customer_key and is_walk_in are
 -- copied from the returned sale line in gold.fact_sales: the store of the sale and the product and customer
--- VERSIONS valid on the order date, so returns by category, store or loyalty tier group like the sales they
+-- VERSIONS valid on the order date (the walk-in member, -1, for a walk-in sale), so returns by category, store or loyalty tier group like the sales they
 -- undo (brief question 5: which reasons, categories and stores drive returns).
 --
 -- Amount (brief metric definition, US dollars):
@@ -29,8 +29,8 @@ CREATE TABLE gold.fact_returns (
     date_key        int           NOT NULL CONSTRAINT FK_gold_fact_returns_date REFERENCES gold.dim_date (date_key),
     store_key       int           NOT NULL CONSTRAINT FK_gold_fact_returns_store REFERENCES gold.dim_store (store_key),
     product_key     int           NOT NULL CONSTRAINT FK_gold_fact_returns_product REFERENCES gold.dim_product (product_key),
-    customer_key    int           NULL CONSTRAINT FK_gold_fact_returns_customer REFERENCES gold.dim_customer (customer_key),
-    is_walk_in      bit           NOT NULL,  -- the returned sale had no customer_id
+    customer_key    int           NOT NULL CONSTRAINT FK_gold_fact_returns_customer REFERENCES gold.dim_customer (customer_key),
+    is_walk_in      bit           NOT NULL,  -- the returned sale had no customer_id: customer_key = -1 (walk-in)
     reason          varchar(20)   NULL,      -- Damaged / Expired / Wrong item / Changed mind / Not as described
     quantity        int           NOT NULL,  -- units returned
     returned_value  decimal(12,2) NOT NULL,
@@ -44,9 +44,24 @@ CREATE TABLE gold.fact_returns (
     CONSTRAINT PK_gold_fact_returns PRIMARY KEY NONCLUSTERED (return_id),
     CONSTRAINT FK_gold_fact_returns_sale FOREIGN KEY (order_id, line_number)
         REFERENCES gold.fact_sales (order_id, line_number),
-    CONSTRAINT CK_gold_fact_returns_walk_in CHECK (is_walk_in = 0 OR customer_key IS NULL),
+    CONSTRAINT CK_gold_fact_returns_walk_in CHECK ((is_walk_in = 1 AND customer_key = -1)
+                                                OR (is_walk_in = 0 AND customer_key <> -1)),
     CONSTRAINT CK_gold_fact_returns_amounts CHECK (quantity > 0 AND returned_value >= 0)
 );
+GO
+
+-- Upgrade for databases built before Task 32 (ADR 0025): walk-in rows had an empty customer_key; now they point
+-- at the walk-in member (-1) and the key is required. Rows with an empty key must be loaded again first.
+IF COLUMNPROPERTY(OBJECT_ID(N'gold.fact_returns'), N'customer_key', 'AllowsNull') = 1
+BEGIN
+    IF EXISTS (SELECT 1 FROM gold.fact_returns WHERE customer_key IS NULL)
+        THROW 50119, N'gold.fact_returns has walk-in rows without the walk-in member: delete them and load again.', 1;
+    IF OBJECT_ID(N'gold.CK_gold_fact_returns_walk_in') IS NOT NULL
+        ALTER TABLE gold.fact_returns DROP CONSTRAINT CK_gold_fact_returns_walk_in;
+    ALTER TABLE gold.fact_returns ALTER COLUMN customer_key int NOT NULL;
+    ALTER TABLE gold.fact_returns ADD CONSTRAINT CK_gold_fact_returns_walk_in
+        CHECK ((is_walk_in = 1 AND customer_key = -1) OR (is_walk_in = 0 AND customer_key <> -1));
+END;
 GO
 
 -- Clustered by return date, like gold.fact_sales by sale date: the report reads returns by period.

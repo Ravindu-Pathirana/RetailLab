@@ -113,7 +113,8 @@ The products, with history. Built by `sql/gold/302_dim_product.sql` (Task 28, AD
 
 ## gold.dim_customer
 
-The loyalty customers, with history. Built by `sql/gold/303_dim_customer.sql` (Task 29, ADR 0022).
+The loyalty customers, with history, and one walk-in member. Built by `sql/gold/303_dim_customer.sql`
+(Task 29, ADR 0022; walk-in member Task 32, ADR 0025).
 
 - **Grain:** one row per version of a customer (`customer_id`).
 - **Key:** `customer_key`, a surrogate int that facts store. `customer_id` + `version_number` is unique, and
@@ -126,23 +127,29 @@ The loyalty customers, with history. Built by `sql/gold/303_dim_customer.sql` (T
 - **Late-arriving customers:** a sale whose customer the CRM has not sent yet gets an *inferred member*: a
   placeholder version 1 with the `customer_id`, name and tier `Unknown`, `is_inferred = 1`. When the CRM sends
   the customer, the placeholder is filled in place and keeps its key, so the sale is linked to the right
-  customer. Walk-in sales (no `customer_id`) get no placeholder (their member comes with Task 32).
+  customer.
+- **Walk-in member:** one fixed row, `customer_key` **-1**, `customer_id` `WALK-IN`, name `Walk-in customer`,
+  `loyalty_tier` `Walk-in`, valid on every date. Every sale and return without a `customer_id` points at it,
+  so no fact row has an empty customer, and sales by loyalty tier show walk-in sales as the tier `Walk-in`.
+  The first load adds it. Its values cannot change, and no CRM customer or sale may use the id `WALK-IN`
+  (CHECK `CK_gold_dim_customer_walk_in`): such a row stops the load instead of being counted as walk-in.
 - **Load:** `gold.usp_load_dim_customer @run_id` writes only new and changed customers and new placeholders.
   Nothing is deleted.
 - With the provided data: 2,500 customers on Day 0; the deltas add 92 customers and 162 versions (98 tier,
   63 city and state, 1 tier and city); 5 customers buy on 29 Nov before the CRM sends them on 30 Nov
-  (placeholders for one day); 2,754 rows, 2,592 current, 0 inferred at the end.
+  (placeholders for one day); 2,754 customer rows, 2,592 current, 0 inferred at the end, plus the walk-in
+  member.
 
 | Column | Type | Meaning | Example (C002518) |
 | --- | --- | --- | --- |
-| `customer_key` | int | Surrogate key of the version. Fact tables store this. | (a number given by the load) |
+| `customer_key` | int | Surrogate key of the version. Fact tables store this. -1 = the walk-in member. | (a number given by the load) |
 | `customer_id` | varchar(20) | Business key from the CRM. | C002518 |
 | `version_number` | int | 1 for the first known version (or the placeholder), then 2, 3, ... | 1 |
 | `first_name` | nvarchar(200) | First name, current (Type 1); `Unknown` while inferred. | Nicholas |
 | `last_name` | nvarchar(200) | Last name, current (Type 1); `Unknown` while inferred. | Watts |
 | `city` | nvarchar(200) | City in this version; empty if the CRM has none (warning `CUSTOMER_CITY_MISSING`) or while inferred. | Atlanta |
 | `state` | char(2) | State in this version; empty while inferred. | GA |
-| `loyalty_tier` | varchar(10) | Bronze, Silver, Gold or Platinum in this version; `Unknown` while inferred. | Silver |
+| `loyalty_tier` | varchar(10) | Bronze, Silver, Gold or Platinum in this version; `Unknown` while inferred; `Walk-in` for the walk-in member. | Silver |
 | `is_inferred` | bit | 1 = seen in a sale, not sent by the CRM yet (placeholder). | 0 (1 on 29 Nov) |
 | `valid_from` | date | First day of this version; 1900-01-01 for version 1. | 1900-01-01 |
 | `valid_to` | date | Last day of this version; 9999-12-31 while current. | 9999-12-31 |
@@ -162,15 +169,15 @@ The sales. Built by `sql/gold/310_fact_sales.sql` (Task 30, ADR 0023).
 - **Key:** `order_id` + `line_number` (primary key). Clustered by `date_key`.
 - **Dimensions:** `date_key` → `gold.dim_date`; `store_key` → `gold.dim_store`; `product_key` and
   `customer_key` → the **version** of the product and the customer valid on the order date (so cost and
-  loyalty tier are those at the time of purchase). `customer_key` is empty for walk-in sales (`is_walk_in = 1`)
-  until Task 32 adds a walk-in member.
+  loyalty tier are those at the time of purchase). A walk-in sale (`is_walk_in = 1`) points at the walk-in
+  member, `customer_key` -1: walk-in sales are kept and reported as walk-in (Task 32).
 - **Amounts** (US dollars, the brief's metric definitions): net sales are rounded to the cent per line, half
   away from zero; totals sum the rounded lines; returns are not deducted. CHECK constraints keep the amounts
   consistent with each other.
 - **Load:** `gold.usp_load_fact_sales @run_id`, after the dimensions. A line whose date, store, product or
   customer is not in its dimension stops the load (error 50102); no line is dropped.
 - With the provided data: 166,865 lines (165,264 on Day 0), net sales 4,980,576.86, the same as silver to the
-  cent; 24,675 walk-in lines; 4 corrections on 1 Dec.
+  cent; 24,675 walk-in lines with net sales 724,108.79 (walk-in share 14.54%); 4 corrections on 1 Dec.
 
 | Column | Type | Meaning | Example (SO00074885 line 1: a walk-in sale, corrected on 1 Dec) |
 | --- | --- | --- | --- |
@@ -179,8 +186,8 @@ The sales. Built by `sql/gold/310_fact_sales.sql` (Task 30, ADR 0023).
 | `date_key` | int | Order date → `gold.dim_date`. | 20261130 |
 | `store_key` | int | Store → `gold.dim_store`. | the key of STR006 |
 | `product_key` | int | Product version valid on the order date → `gold.dim_product`. | the key of SKU-10136 version 2 |
-| `customer_key` | int | Customer version valid on the order date → `gold.dim_customer`; empty for walk-in sales. | (empty) |
-| `is_walk_in` | bit | 1 when the sale has no customer (walk-in share = walk-in net sales / total). | 1 |
+| `customer_key` | int | Customer version valid on the order date → `gold.dim_customer`; -1 (the walk-in member) for walk-in sales. | -1 |
+| `is_walk_in` | bit | 1 when the sale has no customer, and then `customer_key` = -1 (walk-in share = walk-in net sales / total). | 1 |
 | `payment_method` | varchar(20) | Card, Cash, Mobile Wallet or Gift Card (business question 3). | Card |
 | `quantity` | int | Units sold (latest correction). | 5 (4 before the correction) |
 | `unit_price` | decimal(10,2) | Price per unit on the sale. | 115.04 |
@@ -231,7 +238,7 @@ The returns. Built by `sql/gold/311_fact_returns.sql` (Task 31, ADR 0024).
 | `date_key` | int | Return date → `gold.dim_date`. | 20261115 |
 | `store_key` | int | Store of the sale → `gold.dim_store`. | the key of STR007 |
 | `product_key` | int | Product version valid on the order date → `gold.dim_product`. | the key of SKU-10107 |
-| `customer_key` | int | Customer version valid on the order date → `gold.dim_customer`; empty for walk-in sales. | the key of C000055 |
+| `customer_key` | int | Customer version valid on the order date → `gold.dim_customer`; -1 (the walk-in member) for walk-in sales. | the key of C000055 |
 | `is_walk_in` | bit | 1 when the returned sale had no customer. | 0 |
 | `reason` | varchar(20) | Damaged, Expired, Wrong item, Changed mind or Not as described; empty if not given. | Not as described |
 | `quantity` | int | Units returned. | 1 |

@@ -90,7 +90,8 @@ def test_a_sale_line_is_one_row_with_its_keys_and_amounts(db):
         "JOIN gold.dim_store AS s ON s.store_key = f.store_key "
         "JOIN gold.dim_product AS p ON p.product_key = f.product_key"
     ).fetchall()
-    assert [tuple(k) for k in keys] == [(date(2026, 11, 20), "STR001", "SKU-1", None, True, "Card", 1)]
+    # a walk-in sale points at the walk-in member, -1
+    assert [tuple(k) for k in keys] == [(date(2026, 11, 20), "STR001", "SKU-1", -1, True, "Card", 1)]
 
 
 @pytest.mark.parametrize(
@@ -168,7 +169,45 @@ def test_a_customer_sale_points_at_the_tier_valid_on_the_order_date(db):
         "SELECT f.order_id, c.loyalty_tier, f.is_walk_in FROM gold.fact_sales AS f "
         "JOIN gold.dim_customer AS c ON c.customer_key = f.customer_key ORDER BY f.order_id"
     ).fetchall()
-    assert [tuple(t) for t in tiers] == [("SO2", "Silver", False), ("SO3", "Gold", False)]
+    assert [tuple(t) for t in tiers] == [
+        ("SO1", "Walk-in", True),  # the fixture's walk-in sale: the walk-in member
+        ("SO2", "Silver", False),
+        ("SO3", "Gold", False),
+    ]
+
+
+def test_walk_in_sales_are_kept_and_reported_as_walk_in(db):
+    """4.5: "Sales without a customer are kept and reported as walk-in": every line has a customer key, and
+    sales by loyalty tier show walk-in sales as the tier 'Walk-in'. Walk-in share = walk-in net / total."""
+    cur, make_file, run_id = db
+    add_customer(cur, make_file, run_id, "C1", tier="Silver")
+    add_sale(cur, make_file, run_id, "SO2", customer_id="C1", quantity=3)  # 6.00
+    add_sale(cur, make_file, run_id, "SO3", quantity=2)  # a second walk-in sale: 4.00
+    assert load_gold(cur, run_id) == (3, 0)
+    by_tier = cur.execute(
+        "SELECT c.loyalty_tier, SUM(f.net_sales), COUNT(*) FROM gold.fact_sales AS f "
+        "JOIN gold.dim_customer AS c ON c.customer_key = f.customer_key GROUP BY c.loyalty_tier"
+    ).fetchall()
+    assert sorted(tuple(t) for t in by_tier) == [
+        ("Silver", Decimal("6.00"), 1),
+        ("Walk-in", Decimal("8.00"), 2),  # SO1 (4.00) and SO3 (4.00)
+    ]
+    walk_in_keys = cur.execute("SELECT DISTINCT customer_key FROM gold.fact_sales WHERE is_walk_in = 1")
+    assert [k[0] for k in walk_in_keys.fetchall()] == [-1]
+    share = cur.execute(
+        "SELECT SUM(IIF(is_walk_in = 1, net_sales, 0)) / SUM(net_sales) FROM gold.fact_sales"
+    ).fetchone()[0]
+    assert round(share, 4) == Decimal("0.5714")  # 8.00 / 14.00
+
+
+def test_walk_in_sales_need_the_walk_in_member_loaded_first(db):
+    """Without gold.usp_load_dim_customer there is no walk-in member: the fact load stops, drops nothing."""
+    cur, _, run_id = db
+    cur.execute("EXEC gold.usp_load_dim_date '2026-11-28'")
+    load_dim_store(cur, run_id)
+    load_dim_product(cur, run_id)
+    with pytest.raises(pyodbc.Error, match=r"customer 1\).*50102"):
+        load_fact_sales(cur, run_id)
 
 
 def test_a_late_customer_sale_keeps_its_key_when_the_crm_sends_the_customer(db):
@@ -249,7 +288,8 @@ def test_a_load_without_a_run_is_refused(db):
         "net_sales = net_sales + 0.01",  # the amounts no longer add up
         "cost_of_sales = 0",
         "is_below_cost = 1",
-        "customer_key = (SELECT MIN(customer_key) FROM gold.dim_customer)",  # a walk-in with a customer
+        "customer_key = (SELECT MAX(customer_key) FROM gold.dim_customer)",  # a walk-in with a customer
+        "is_walk_in = 0",  # a customer sale on the walk-in member
     ],
 )
 def test_the_amounts_and_the_walk_in_flag_cannot_disagree(db, broken):
