@@ -7,10 +7,9 @@ copied into a temporary DATA_ROOT, then for each day
     python -m brightmart run --as-of 2026-11-27     (Day 0: 5 files)
     python -m brightmart run --as-of 2026-11-28     (Day 1: a delta, drift, a re-sent and a misnamed file)
 
-followed by the rest of the run (`_silver_and_gold`): every loaded file into silver with the row rules,
-the gold dimensions and facts, and the three checks (silver reconciliation, DQ score, gold
-reconciliation). The CLI does only bronze until Task 67 wires silver and gold into the pipeline; the
-helper calls the same procedures in the same order, so Task 67 replaces it with nothing but the CLI.
+and each run does the whole day in one command (Task 67): bronze, every loaded file into silver with
+the row rules, the gold dimensions and facts, then the checks (silver reconciliation, DQ score, gold
+reconciliation), each recorded as a step in audit.step_log.
 
 It checks what the brief checks, layer by layer: files in Archive or Rejected (nothing lost), bronze =
 rows in the files and values kept as delivered, schema drift logged, messy rows rejected or warned in
@@ -25,6 +24,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 
@@ -33,18 +33,7 @@ import pytest
 from brightmart.checks.row_counts import check_loaded_files
 from brightmart.cli import main
 from brightmart.contracts import load_contracts
-from tests.e2e.conftest import (
-    BRONZE,
-    load_day_by_day,
-    load_dim_customer,
-    load_dim_product,
-    load_dim_store,
-    load_fact_returns,
-    load_fact_sales,
-    reconcile_gold,
-    reconcile_run,
-    score_run,
-)
+from tests.e2e.conftest import BRONZE
 
 pytestmark = pytest.mark.e2e
 
@@ -100,35 +89,49 @@ def calendar_kept(env):
 
 
 def _run_day(conn, run_ids: list[int], as_of: str) -> dict:
-    """One whole run for the day: the CLI (bronze), then `_silver_and_gold`. Returns what the run did."""
+    """One CLI run for the day; returns what it recorded: rule findings (audit.dq_error), silver counts per
+    bronze table (audit.silver_load), and rows per gold and check step (audit.step_log)."""
     assert main(["run", "--as-of", as_of, "--trigger", "TEST"]) == 0
-    run_id = conn.cursor().execute("SELECT MAX(run_id) FROM audit.etl_run").fetchone()[0]
-    run_ids.append(run_id)  # test_db deletes everything the run wrote, in every layer
-    return _silver_and_gold(conn, run_id)
-
-
-def _silver_and_gold(conn, run_id: int) -> dict:
-    """The rest of a run after bronze, in the pipeline's order (Task 67 moves it into pipeline.run): every
-    file the run loaded into silver (stores, products, customers, sales, late returns, returns), then gold
-    (calendar, stores, products, customers, sales, returns), then the checks. Committed, like a real run."""
     cur = conn.cursor()
-    as_of = cur.execute("SELECT as_of_date FROM audit.etl_run WHERE run_id = ?", run_id).fetchone()[0]
-    findings, loads, _ = load_day_by_day(cur, [run_id])
-    cur.execute("EXEC gold.usp_load_dim_date ?", str(as_of))  # before any fact
-    gold = {
-        "stores": load_dim_store(cur, run_id),
-        "products": load_dim_product(cur, run_id),
-        "customers": tuple(load_dim_customer(cur, run_id).values()),
-        "sales": load_fact_sales(cur, run_id),
-        "returns": load_fact_returns(cur, run_id),
+    run_id = cur.execute("SELECT MAX(run_id) FROM audit.etl_run").fetchone()[0]
+    run_ids.append(run_id)  # test_db deletes everything the run wrote, in every layer
+    findings = {
+        (r.severity, r.rule_code): r.n
+        for r in cur.execute(
+            "SELECT severity, rule_code, COUNT(*) AS n FROM audit.dq_error WHERE run_id = ? "
+            "GROUP BY severity, rule_code",
+            run_id,
+        )
     }
-    checks = {
-        "sources_unbalanced": reconcile_run(cur, run_id),
-        "sources_below_0.95": score_run(cur, run_id, 0.95),
-        "gold_checks_failed": reconcile_gold(cur, run_id),
+    silver = {
+        r.table_name: Counter(dict(zip(OUTCOMES, r[1:], strict=True)))
+        for r in cur.execute(
+            "SELECT table_name, SUM(rows_received), SUM(rows_rejected), SUM(rows_warned), "
+            "SUM(rows_duplicate), SUM(rows_outdated), SUM(rows_inserted), SUM(rows_updated) "
+            "FROM audit.silver_load "
+            "WHERE run_id = ? GROUP BY table_name",
+            run_id,
+        )
+    }
+    steps = {
+        r.step_name: (r.status, r.rows_affected)
+        for r in cur.execute(
+            "SELECT step_name, status, rows_affected FROM audit.step_log "
+            "WHERE run_id = ? AND (step_name LIKE 'gold %' OR step_name LIKE 'check %')",
+            run_id,
+        )
     }
     conn.commit()
-    return {"findings": dict(findings), "silver": loads, "gold": gold, "checks": checks}
+    return {
+        "findings": findings,
+        "silver": silver,
+        "gold": {name[5:]: rows for name, (status, rows) in steps.items() if name.startswith("gold ")},
+        "checks": {name[6:]: rows for name, (status, rows) in steps.items() if name.startswith("check ")},
+        "all_succeeded": all(status == "SUCCEEDED" for status, _ in steps.values()) and len(steps) == 9,
+    }
+
+
+OUTCOMES = ["received", "rejected", "warned", "duplicate", "outdated", "inserted", "updated"]
 
 
 def _rows(conn, sql, *params):
@@ -163,8 +166,10 @@ def test_day_0_then_day_1_end_to_end(calendar_kept, test_db, env):
     got = [tuple(v for k, v in r.items() if k != "as_of_date") for r in runs]
     assert [str(r["as_of_date"]) for r in runs] == ["2026-11-27", "2026-11-28"]
     assert got == [
-        ("SUCCEEDED", 5, 5, 0, 0, 0, 21, 6, 0),  # 4 + 6 + 6 + 2 + 3 rows; discover + 5 bronze steps
-        ("SUCCEEDED", 5, 3, 1, 1, 0, 7, 6, 0),  # 3 + 3 + 1 rows; re-sent stores, misnamed returns
+        # 4 + 6 + 6 + 2 + 3 rows; steps: discover, 5 bronze, 7 silver (re-check included), 6 gold, 3 checks
+        ("SUCCEEDED", 5, 5, 0, 0, 0, 21, 22, 0),
+        # 3 + 3 + 1 rows; re-sent stores, misnamed returns; discover, 5 bronze, 4 silver, 6 gold, 3 checks
+        ("SUCCEEDED", 5, 3, 1, 1, 0, 7, 19, 0),
     ]
     files = {
         r["file_name"]: r["status"]
@@ -262,8 +267,9 @@ def test_day_0_then_day_1_end_to_end(calendar_kept, test_db, env):
     }
     # received = rejected + duplicates + new + updates for every source of both runs; scores below 0.95 on
     # Day 0 only (stores, customers, sales, returns: the fixture is messy on purpose)
-    assert day0["checks"] == {**ALL_CHECKS_PASS, "sources_below_0.95": 4}
+    assert day0["checks"] == {**ALL_CHECKS_PASS, "dq_score": 4}  # sources below the threshold: they alert
     assert day1["checks"] == ALL_CHECKS_PASS
+    assert day0["all_succeeded"] and day1["all_succeeded"]
     stores = _rows(conn, "SELECT store_code, city, state, open_date FROM silver.store ORDER BY store_code")
     assert [(s["store_code"], s["city"], s["state"], str(s["open_date"])) for s in stores] == [
         ("STR001", "Minneapolis", "MN", "2016-03-11"),  # ' MN ' trimmed
@@ -271,20 +277,21 @@ def test_day_0_then_day_1_end_to_end(calendar_kept, test_db, env):
         ("STR003", None, "CO", "2026-11-30"),  # no city: warned, loaded
     ]
 
-    # 7. Gold: what each run added, the correction in place, walk-ins kept, history of the tier change
-    assert day0["gold"] == {
-        "stores": (3, 0),
-        "products": (3, 0, 0),
-        "customers": (2, 0, 0, 0, 0),  # C001, C002 (+ the walk-in member, not counted)
-        "sales": (3, 0),  # SO001/1, SO001/2, SO002/1
-        "returns": (1, 0),  # RT001
+    # 7. Gold: rows each step wrote, the correction in place, walk-ins kept, history of the tier change
+    assert {k: v for k, v in day0["gold"].items() if k != "dim_date"} == {
+        "dim_store": 3,
+        "dim_product": 3,
+        "dim_customer": 2,  # C001, C002 (+ the walk-in member, not counted)
+        "fact_sales": 3,  # SO001/1, SO001/2, SO002/1
+        "fact_returns": 1,  # RT001
     }
     assert day1["gold"] == {
-        "stores": (0, 0),
-        "products": (0, 0, 0),
-        "customers": (1, 1, 0, 0, 0),  # C999 inserted; C002 a new version (tier and city changed)
-        "sales": (2, 1),  # SO005/1, SO006/1 inserted; SO001/2 updated in place
-        "returns": (1, 0),  # RT003
+        "dim_date": 0,  # the calendar already covers the day
+        "dim_store": 0,
+        "dim_product": 0,
+        "dim_customer": 2,  # C999 inserted; C002 a new version (tier and city changed)
+        "fact_sales": 3,  # SO005/1, SO006/1 inserted; SO001/2 updated in place
+        "fact_returns": 1,  # RT003
     }
     sales_after_day_1 = _gold_sales(conn)
     assert sales_after_day_1 == [
@@ -362,15 +369,17 @@ def test_day_0_then_day_1_end_to_end(calendar_kept, test_db, env):
     )
     assert tuple(last.values()) == (1, 1, 0)
     # ... and the rest of those runs finds nothing new: silver, gold and the checks stay as they were
-    nothing = {
-        "stores": (0, 0),
-        "products": (0, 0, 0),
-        "customers": (0,) * 5,
-        "sales": (0, 0),
-        "returns": (0, 0),
-    }
+    nothing = dict.fromkeys(
+        ["dim_date", "dim_store", "dim_product", "dim_customer", "fact_sales", "fact_returns"], 0
+    )
     for run in (rerun, resend):
-        assert run == {"findings": {}, "silver": {}, "gold": nothing, "checks": ALL_CHECKS_PASS}
+        assert run == {
+            "findings": {},
+            "silver": {},
+            "gold": nothing,
+            "checks": ALL_CHECKS_PASS,
+            "all_succeeded": True,
+        }
     marks = _rows(conn, "SELECT process_name, last_run_id, rows_read FROM audit.watermark ORDER BY 1")
     assert [tuple(m.values()) for m in marks] == [  # the incremental loads read 0 silver rows (Task 33)
         ("gold.dim_customer", run_ids[-1], 0),
@@ -380,7 +389,7 @@ def test_day_0_then_day_1_end_to_end(calendar_kept, test_db, env):
     assert _gold_sales(conn) == sales_after_day_1
 
 
-ALL_CHECKS_PASS = {"sources_unbalanced": 0, "sources_below_0.95": 0, "gold_checks_failed": 0}
+ALL_CHECKS_PASS = {"reconcile_run": 0, "dq_score": 0, "reconcile_gold": 0}  # rows = what differs
 
 
 def _gold_sales(conn) -> list[tuple]:

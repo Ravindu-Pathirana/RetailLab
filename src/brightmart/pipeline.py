@@ -8,9 +8,14 @@ One day (Task 14), recorded as one audit.etl_run row, each step as an audit.step
   2. bronze     one step per file, process_file (ingest/process.py): skip if already loaded, else
                 validate -> reject (Rejected) or load bronze in one transaction -> Archive. A file
                 that fails never stops the other files.
-  3. silver, gold, data quality and alerts: later milestones (M2-M5), each its own step.
+  3. silver, gold and the checks (transform.run_layers, Task 67): every file waiting for silver, the
+                gold dimensions and facts, then reconciliation, DQ score and gold reconciliation, each
+                its own step; a step that fails skips only the steps that need it.
+  4. alerts: later (M4).
 The etl_run row ends SUCCEEDED, or FAILED when a file failed to load (it stays in Landing for the
-next run). A REJECTED or SKIPPED file is the pipeline working as designed, not a failed run.
+next run) or a step failed. A REJECTED or SKIPPED file is the pipeline working as designed, not a
+failed run. bronze_only=True (CLI --bronze-only) stops after step 2: the e2e tests that drive silver
+and gold procedure by procedure use it.
 
 run_all replays the days oldest first (Day 0, then each daily drop) under one lock, and stops at
 the first FAILED day: later days hold deltas and corrections that must land after it, so a day is
@@ -31,6 +36,7 @@ from brightmart.ingest.process import FileOutcome, process_file
 from brightmart.ingest.validate import validate_file
 from brightmart.lock import RunAlreadyActiveError, close_abandoned_runs, pipeline_lock
 from brightmart.paths import LandedFile, find_landed_files, landing_dates
+from brightmart.transform import LayerResult, run_layers
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +61,7 @@ class DayResult:
     status: str = "FAILED"  # SUCCEEDED | FAILED
     files: list[FileOutcome] = field(default_factory=list)
     message: str = ""
+    layers: LayerResult | None = None  # silver, gold and the checks; None with bronze_only
 
     @property
     def ok(self) -> bool:
@@ -104,20 +111,28 @@ def pending_dates(
 
 
 def run(
-    settings: Settings, as_of: date, sources: list[str] | None = None, trigger: str = "MANUAL"
+    settings: Settings,
+    as_of: date,
+    sources: list[str] | None = None,
+    trigger: str = "MANUAL",
+    bronze_only: bool = False,
 ) -> tuple[int, list[DayResult]]:
     """Run one business date. Returns (exit code, [its DayResult])."""
-    return _locked(settings, [as_of], sources, trigger)
+    return _locked(settings, [as_of], sources, trigger, bronze_only=bronze_only)
 
 
 def run_all(
-    settings: Settings, sources: list[str] | None = None, trigger: str = "MANUAL", until: date | None = None
+    settings: Settings,
+    sources: list[str] | None = None,
+    trigger: str = "MANUAL",
+    until: date | None = None,
+    bronze_only: bool = False,
 ) -> tuple[int, list[DayResult]]:
     """Run every date waiting in Landing, oldest first, stopping at the first failed day."""
-    return _locked(settings, None, sources, trigger, until)
+    return _locked(settings, None, sources, trigger, until, bronze_only)
 
 
-def _locked(settings, dates, sources, trigger, until=None) -> tuple[int, list[DayResult]]:
+def _locked(settings, dates, sources, trigger, until=None, bronze_only=False) -> tuple[int, list[DayResult]]:
     from brightmart.db import connect
 
     if trigger not in TRIGGERS:
@@ -135,7 +150,7 @@ def _locked(settings, dates, sources, trigger, until=None) -> tuple[int, list[Da
                     log.info("Replaying %s day(s) from Landing: %s", len(days), ", ".join(map(str, days)))
                 results = []
                 for as_of in days:
-                    results.append(run_day(conn, settings, as_of, selected, trigger))
+                    results.append(run_day(conn, settings, as_of, selected, trigger, bronze_only))
                     if not results[-1].ok and dates is None:
                         log.error("Stopping the replay at %s: later days must wait for it", as_of)
                         break
@@ -149,7 +164,9 @@ def _locked(settings, dates, sources, trigger, until=None) -> tuple[int, list[Da
         lock_conn.close()
 
 
-def run_day(conn, settings: Settings, as_of: date, sources: list[str], trigger: str) -> DayResult:
+def run_day(
+    conn, settings: Settings, as_of: date, sources: list[str], trigger: str, bronze_only: bool = False
+) -> DayResult:
     """One business date: one audit.etl_run row, one audit.step_log row per step. Hold the lock."""
     contracts = load_contracts()
     result = DayResult(as_of=as_of)
@@ -162,8 +179,20 @@ def run_day(conn, settings: Settings, as_of: date, sources: list[str], trigger: 
         for landed in landed_files:
             result.files.append(_process_one(conn, landed, contracts, result.run_id, settings))
         failed = [f for f in result.files if f.status == "FAILED"]
-        result.status = "FAILED" if failed else "SUCCEEDED"
         result.message = summarize(result.files)
+        if not bronze_only:
+            result.layers = run_layers(
+                conn,
+                result.run_id,
+                as_of,
+                sources,
+                settings.dq_score_alert_threshold,
+                failed_sources={f.source for f in failed},
+            )
+            if result.layers.summary():
+                result.message = f"{result.message}; {result.layers.summary()}"[:MESSAGE_MAX]
+        layers_failed = result.layers is not None and result.layers.failed
+        result.status = "FAILED" if failed or layers_failed else "SUCCEEDED"
     except Exception as e:  # the run itself broke (e.g. SQL Server gone): record it if we still can
         result.status, result.message = "FAILED", f"Run stopped: {type(e).__name__}: {e}"
         log.exception("Run %s for %s stopped", result.run_id, as_of)

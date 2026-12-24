@@ -1,6 +1,8 @@
 # 0028. End-to-end test of a whole day: the real CLI, then silver and gold, committed like a real run
 
 - Status: Proposed
+- Update 2026-12-24: Task 67 wired silver, gold and the checks into the run (ADR 0029); the helper
+  `_silver_and_gold` is gone and the test now runs the CLI alone, with the same expected results.
 - Date: 2026-12-24
 
 ## Context

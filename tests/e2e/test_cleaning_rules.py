@@ -180,7 +180,7 @@ def test_every_real_spelling_is_cleaned(test_db, env):
     """The whole real dataset: 16 spellings of 4 payment methods become 4, and so on; nothing unmapped."""
     conn, run_ids = test_db
     copy_dataset(env)
-    code, days = pipeline.run_all(load_settings(), trigger="TEST")
+    code, days = pipeline.run_all(load_settings(), trigger="TEST", bronze_only=True)
     run_ids += [d.run_id for d in days]
     assert code == 0
     cur = conn.cursor()

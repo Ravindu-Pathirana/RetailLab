@@ -16,6 +16,7 @@ from brightmart.cli import main
 from brightmart.config import load_settings
 from brightmart.ingest.process import FileOutcome, LoadedFile
 from brightmart.paths import landing_dates
+from brightmart.transform import LayerResult
 from tests.conftest import drop_file
 
 
@@ -99,6 +100,8 @@ def fake_db(env, monkeypatch):
     monkeypatch.setattr(pipeline, "pipeline_lock", granted)
     monkeypatch.setattr(pipeline, "close_abandoned_runs", lambda c: 0)
     monkeypatch.setattr(pipeline, "process_file", stub)
+    # silver, gold and the checks are tested in test_transform; here they do nothing and succeed
+    monkeypatch.setattr(pipeline, "run_layers", lambda *args, **kwargs: LayerResult())
     return conn, processed, statuses
 
 

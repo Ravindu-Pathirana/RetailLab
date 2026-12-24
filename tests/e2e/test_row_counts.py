@@ -28,7 +28,7 @@ def test_every_real_file_has_exactly_its_rows_in_bronze(test_db, env):
     conn, run_ids = test_db
     copy_dataset(env)
 
-    code, days = pipeline.run_all(load_settings(), trigger="TEST")  # one command
+    code, days = pipeline.run_all(load_settings(), trigger="TEST", bronze_only=True)  # one command
     run_ids += [d.run_id for d in days]
     assert code == 0
 
@@ -55,7 +55,7 @@ def test_a_row_missing_from_bronze_is_caught(test_db, env):
     header = ",".join(CONTRACTS["pos_sales"].required_columns["sales"])
     rows = "".join(f"O{i},1,2026-11-28,STR001,,SKU-1,1,1.00,0,card\n" for i in range(10))
     drop_file(env, "pos_sales", "20261128", "sales_20261128.csv", header + "\n" + rows)
-    _, days = pipeline.run(load_settings(), date(2026, 11, 28), trigger="TEST")
+    _, days = pipeline.run(load_settings(), date(2026, 11, 28), trigger="TEST", bronze_only=True)
     run_ids.append(days[0].run_id)
     file_id = days[0].files[0].file_id
 

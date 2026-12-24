@@ -352,7 +352,8 @@ def load_dim_customer(cur, run_id: int) -> dict[str, int]:
 
 def load_day_by_day(cur, run_ids: list[int], after_day=None) -> tuple[collections.Counter, dict, dict]:
     """Every loaded file of the runs into silver, by landing date and in SOURCE_ORDER, the way the pipeline
-    will (Task 67): per date the stores, products, customers and sales, then the late returns are checked
+    does (transform.run_layers; tests that use this run the pipeline with bronze_only=True): per date the
+    stores, products, customers and sales, then the late returns are checked
     again, then the day's returns. after_day(landing_date, run_id), if given, runs at the end of each date
     (the gold load's place in a run).
     Returns (findings per (severity, rule) read back from dq_error, row counts per bronze table by outcome

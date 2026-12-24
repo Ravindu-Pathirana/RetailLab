@@ -5,9 +5,10 @@
 Files dropped in a landing folder are validated, loaded once into SQL Server, cleaned through
 bronze, silver and gold layers, and served to a Power BI report every morning by 07:00.
 
-> Status: **ingestion to bronze works** (validate, load once, skip re-sent files, archive or reject,
-> one run at a time, audit rows per run and file). Silver, gold, alerts and the generator are stubs
-> marked `TODO(you)`.
+> Status: **one command runs a day from Landing to gold**: validate, load once, skip re-sent files,
+> archive or reject, clean into silver with the rejects kept, build the gold star schema, reconcile and
+> score every run, one run at a time, every step in the audit trail. Alerts, the Agent job script and the
+> data generator are still stubs marked `TODO(you)`.
 
 ```text
 Landing folder ──► bronze (as delivered) ──► silver (typed, clean) ──► gold (star schema) ──► Power BI
@@ -74,12 +75,20 @@ python -m brightmart run-all --until 2026-11-30        # replay up to a date
 python -m brightmart run --as-of 2026-11-27            # one business date only (Day 0: initial load)
 python -m brightmart run --as-of 2026-11-28 --source pos_sales
 python -m brightmart run --as-of 2026-11-28 --dry-run  # list and validate files, change nothing
+python -m brightmart run --as-of 2026-11-28 --bronze-only  # load the files into bronze and stop
 python -m brightmart check-counts                      # rows in each file = file_log = bronze (read only)
 ```
 
-Each date is one row in `audit.etl_run` (SUCCEEDED, or FAILED if a file failed to load; that file
-stays in Landing for the next run). `run-all` stops at the first failed day so that later days never
-land before it. Exit codes: 0 ok, 1 failed, 2 settings or arguments wrong, 3 another run is active.
+Each date is one row in `audit.etl_run`. A run loads the day's files into bronze, then every file
+still waiting for silver (normally the day's; after a failure also what an earlier run left), then the
+gold dimensions and facts, then the checks: reconciliation per source, DQ score per source and gold
+against silver. Each is a row in `audit.step_log` (`audit.v_run_log`). A step that fails skips only
+the steps that need it (sales wait for stores and products, the facts for the dimensions); the rest
+runs, the checks always run, and the run is FAILED. So is a run where a file failed to load (it stays
+in Landing) or a check found a difference; a low DQ score only alerts. `run-all` stops at the first
+failed day so that later days never land before it. Exit codes: 0 ok, 1 failed, 2 settings or
+arguments wrong, 3 another run is active. On the provided data, Day 0 takes about 30 s and each daily
+drop about 1 s.
 
 The SQL Server Agent job runs `scripts\run_pipeline.ps1` at 06:15 (see `scripts\create_agent_job.sql`).
 
@@ -95,8 +104,9 @@ Two levels (requirement 8.3):
 The end-to-end tests run the pipeline against `RetailDW_Test` and delete what they wrote.
 `tests/e2e/test_one_day.py` runs Day 0 and Day 1 end to end on the small hand-made files in
 `tests/fixtures/landing/`: the CLI loads bronze, then silver, gold and the reconciliations run, and it
-checks every layer, row by row (about 2 s). Until the pipeline wires silver and gold in (Task 67) the test
-calls those procedures itself, in the pipeline's order. `tests/e2e/test_row_counts.py` replays the whole real dataset when
+checks every layer, row by row (about 2 s). `tests/e2e/test_pipeline_layers.py` shows a failed step
+contained and recovered, and replays the whole real dataset with `run-all` (about 45 s) when it is
+present under `DATA_ROOT`; `tests/e2e/test_row_counts.py` replays the whole real dataset when
 it is present under `DATA_ROOT`. CI loads (collects) the end-to-end tests without running them, so
 a broken import in them still fails the check.
 
