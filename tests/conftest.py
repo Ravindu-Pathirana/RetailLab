@@ -17,6 +17,8 @@ def data_root(tmp_path: Path) -> Path:
 def env(monkeypatch, data_root: Path) -> Path:
     """Point settings at the temporary data root, ignoring any real .env."""
     monkeypatch.setenv("DATA_ROOT", str(data_root))
+    # no alert e-mails from tests (an empty value still wins over .env); alert tests set their own
+    monkeypatch.setenv("ALERT_TO", "")
     return data_root
 
 

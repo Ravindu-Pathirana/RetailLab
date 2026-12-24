@@ -65,3 +65,18 @@ def test_crm_nested_objects_have_the_documented_fields(source, path):
         assert seen == keys, f"{field}: {sorted(seen)}"
     assert data["extract_type"] in CONTRACTS["crm_customers"].options["extract_types"]
     assert data["record_count"] == len(data["customers"])
+
+
+def test_the_expected_file_calendar_matches_the_data():
+    """Task 37: each `arrival: daily` source has a file on every landing date; on_change ones skip days."""
+    dates: dict[str, set] = {source: set() for source in CONTRACTS}
+    for source, path in FILES:  # <zone>\<source>\yyyy\mm\dd\<file>
+        dates[source].add(tuple(int(part) for part in path.parts[-4:-1]))
+    every_date = set().union(*dates.values())
+    for source, contract in CONTRACTS.items():
+        if contract.arrival == "daily":
+            assert dates[source] == every_date, (
+                f"{source} has no file on {sorted(every_date - dates[source])}"
+            )
+        else:
+            assert min(every_date) in dates[source] and dates[source] != every_date, source

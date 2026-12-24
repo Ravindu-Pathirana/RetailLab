@@ -12,6 +12,7 @@ from datetime import date
 import pytest
 
 from brightmart import db, pipeline
+from brightmart.alerts import Alert
 from brightmart.cli import main
 from brightmart.config import load_settings
 from brightmart.ingest.process import FileOutcome, LoadedFile
@@ -102,6 +103,8 @@ def fake_db(env, monkeypatch):
     monkeypatch.setattr(pipeline, "process_file", stub)
     # silver, gold and the checks are tested in test_transform; here they do nothing and succeed
     monkeypatch.setattr(pipeline, "run_layers", lambda *args, **kwargs: LayerResult())
+    # alerts are tested in test_alerts; here they raise nothing
+    monkeypatch.setattr(pipeline, "raise_alerts", lambda *args, **kwargs: [])
     return conn, processed, statuses
 
 
@@ -254,6 +257,34 @@ def test_cli_catch_up_dry_run_lists_each_day_and_touches_nothing(env, capsys):
     out = capsys.readouterr().out
     assert out.index("== 2026-11-27") < out.index("sales_20261127.csv") < out.index("== 2026-11-28")
     assert a.exists()
+
+
+def test_alerts_are_raised_after_the_run_is_recorded(fake_db, env, monkeypatch, capsys):
+    """Task 37: the alerts see the run's final status, already written to audit.etl_run."""
+    conn, _, statuses = fake_db
+    drop_file(env, "pos_sales", "20261128", "sales_20261128.csv")
+    statuses["sales_20261128.csv"] = "FAILED"
+    seen = []
+
+    def raise_alerts(conn_, settings, day, sources, contracts):
+        seen.append((day.run_id, day.status, conn.runs[day.run_id]["status"], sources))
+        return [Alert("RUN_FAILED", "Run FAILED for 2026-11-28 (run 1)", "body", status="SENT")]
+
+    monkeypatch.setattr(pipeline, "raise_alerts", raise_alerts)
+
+    assert main(["run", "--as-of", "2026-11-28", "--source", "pos_sales"]) == pipeline.EXIT_FAILED
+
+    assert seen == [(1, "FAILED", "FAILED", ["pos_sales"])]
+    assert "alert RUN_FAILED      SENT     Run FAILED for 2026-11-28 (run 1)" in capsys.readouterr().out
+
+
+def test_an_error_in_the_alerts_never_breaks_the_run(fake_db, env, monkeypatch):
+    def broken(*args):
+        raise RuntimeError("bug in an alert")
+
+    monkeypatch.setattr(pipeline, "raise_alerts", broken)
+    code, days = pipeline.run(load_settings(), date(2026, 11, 28))
+    assert code == 0 and days[0].alerts == []
 
 
 def test_cli_prints_the_run_and_returns_its_code(fake_db, env, capsys):

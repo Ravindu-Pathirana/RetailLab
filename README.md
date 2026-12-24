@@ -8,7 +8,8 @@ bronze, silver and gold layers, and served to a Power BI report every morning by
 > Status: **one command runs a day from Landing to gold**: validate, load once, skip re-sent files,
 > archive or reject, clean into silver with the rejects kept, build the gold star schema, reconcile and
 > score every run, one run at a time, every step in the audit trail; a SQL Server Agent job runs it every
-> morning at 06:15. Alerts and the data generator are still stubs marked `TODO(you)`.
+> morning at 06:15 and e-mails an alert for a failed run, a missing file or a low data-quality score.
+> The data generator is still a stub marked `TODO(you)`.
 
 ```text
 Landing folder ──► bronze (as delivered) ──► silver (typed, clean) ──► gold (star schema) ──► Power BI
@@ -104,6 +105,21 @@ sqlcmd -S localhost -E -C -I -d msdb -Q "EXEC dbo.sp_help_jobsteplog @job_name =
 ```
 
 Each run is an AGENT row in `gold.vw_pipeline_run`; `is_on_time` says whether it finished by 07:00.
+
+### Alerts (e-mail)
+
+After each run the pipeline mails `ALERT_TO` (ADR 0032), one e-mail per kind of problem:
+
+| Alert | When | What the mail says |
+| --- | --- | --- |
+| `RUN_FAILED` | the run is FAILED (a file failed to load, a step failed, a check found a difference) | failed files and steps with their errors |
+| `FILE_MISSING` | a source with `arrival: daily` in its contract sent no file for the date, or an `arrival: on_change` source (stores, products) was never loaded | the source, the folder and the file name expected |
+| `DQ_SCORE_LOW` | a source scored below `DQ_SCORE_ALERT_THRESHOLD` (0.95) | score, counts and the rules that rejected most rows |
+| `RUN_NOT_STARTED` | the run could not start (e.g. SQL Server stopped) | the error |
+
+Every alert except `RUN_NOT_STARTED` is in `audit.alert_log` with status SENT, FAILED (the mail server did
+not take it) or NOT_SENT (`ALERT_TO` empty). On the laptop the mails go to smtp4dev
+(`SMTP_HOST=localhost`, `SMTP_PORT=25`; web page at http://localhost:5000).
 
 ## Tests
 

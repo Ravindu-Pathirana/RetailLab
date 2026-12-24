@@ -22,7 +22,7 @@ import logging
 import sys
 from datetime import date
 
-from brightmart import pipeline
+from brightmart import alerts, pipeline
 from brightmart.config import SettingsError, load_settings
 
 
@@ -125,6 +125,13 @@ def main(argv: list[str] | None = None) -> int:
     except pipeline.UnknownSourceError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return pipeline.EXIT_CONFIG
+    except Exception as exc:  # the run could not start, e.g. SQL Server unreachable: no run row, so mail it
+        logging.getLogger("brightmart").exception("The run could not start")
+        what = f"as-of {args.as_of}" if args.command == "run" else "run-all"
+        alert = alerts.alert_run_not_started(settings, what, exc)
+        print(f"The run could not start: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"   alert {alert.alert_type:<15} {alert.status:<8} {alert.subject}", file=sys.stderr)
+        return pipeline.EXIT_FAILED
 
     if code == pipeline.EXIT_ALREADY_RUNNING:
         print("Another pipeline run is active: this run exited without changing anything.")
@@ -193,6 +200,9 @@ def _print_day(day: pipeline.DayResult) -> None:
         for name, status, error in day.layers.steps:
             if status != "SUCCEEDED":
                 print(f"   {status:<17} {name:<61} {error or ''}")
+    for alert in day.alerts:
+        note = f" ({alert.error})" if alert.error else ""
+        print(f"   alert {alert.alert_type:<15} {alert.status:<8} {alert.subject}{note}")
 
 
 if __name__ == "__main__":

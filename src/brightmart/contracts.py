@@ -28,13 +28,21 @@ class Contract:
     bronze_tables: dict[str, str] = field(default_factory=dict)  # table/sheet name -> bronze.<table>
     # table -> {nested object column: [its fields]}; flattened in bronze as <object>_<field>
     nested_columns: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    # daily: a file is expected for every business date, a missing one alerts; on_change: a snapshot that
+    # only comes when something changed, expected until the first one is loaded (Task 37, ADR 0032)
+    arrival: str = "daily"
 
     def matches(self, file_name: str) -> bool:
         return self.file_pattern.fullmatch(file_name) is not None
 
 
+ARRIVALS = ("daily", "on_change")
+
+
 def load_contract(path: Path) -> Contract:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if raw.get("arrival") not in ARRIVALS:
+        raise ValueError(f"{path.name}: arrival must be one of {ARRIVALS}, got {raw.get('arrival')!r}")
     return Contract(
         source=raw["source"],
         file_pattern=re.compile(raw["file_pattern"]),
@@ -44,6 +52,7 @@ def load_contract(path: Path) -> Contract:
         options=raw.get("options", {}),
         bronze_tables=raw.get("bronze_tables", {}),
         nested_columns=raw.get("nested_columns", {}),
+        arrival=raw["arrival"],
     )
 
 

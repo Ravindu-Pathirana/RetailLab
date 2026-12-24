@@ -45,6 +45,7 @@ def test_db(env, monkeypatch):
         for run_id in reversed(run_ids):  # newest first: a re-sent file points at an older run's file
             for table in BRONZE:
                 cur.execute(f"DELETE bronze.{table} WHERE run_id = ?", run_id)
+            cur.execute("DELETE audit.alert_log WHERE run_id = ?", run_id)  # Task 37
             cur.execute("DELETE audit.step_log WHERE run_id = ?", run_id)
             cur.execute("DELETE audit.file_log WHERE run_id = ?", run_id)
             cur.execute("DELETE audit.etl_run WHERE run_id = ?", run_id)
