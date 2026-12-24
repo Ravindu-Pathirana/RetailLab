@@ -2,7 +2,8 @@
 (Tasks 19-24, ADR 0012-0017), the calendar gold.dim_date sized from it (Task 26, ADR 0019) and
 the dimensions gold.dim_store, gold.dim_product and gold.dim_customer and the facts gold.fact_sales and
 gold.fact_returns loaded at the end of each day, walk-in sales on the walk-in member, each gold load
-reading only the silver rows written since its watermark (Tasks 27-33, ADR 0020-0026).
+reading only the silver rows written since its watermark, and gold reconciled with silver after every day
+(Tasks 27-34, ADR 0020-0027).
 
 The 28 provided files are replayed into RetailDW_Test, then every loaded file goes into silver day by day in
 the silver load order (conftest.load_day_by_day): silver.usp_load_table logs the rejects and warnings of a
@@ -32,6 +33,7 @@ from tests.e2e.conftest import (
     load_fact_returns,
     load_fact_sales,
     needs_dataset,
+    reconcile_gold,
     reconcile_run,
     score_run,
 )
@@ -216,6 +218,7 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
         # silver rows read by the incremental loads each day (Task 33): (customer sale lines for placeholders,
         # sale lines, return lines), and whether every watermark moved to that day's run
         watermark_days = {}
+        gold_checks_failed = {}  # audit.usp_reconcile_gold after each day (Task 34): checks that differ
 
         def gold_day(landing_date, run_id):
             cur.execute("EXEC gold.usp_load_dim_date ?", str(landing_date))  # before any fact
@@ -256,6 +259,7 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
                 run_id,
                 landing_date,
             ).fetchone()[0]
+            gold_checks_failed[str(landing_date)] = reconcile_gold(cur, run_id)
             watermark_days[str(landing_date)] = (
                 read["gold.dim_customer"],
                 read["gold.fact_sales"],
@@ -418,6 +422,19 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
             "WHERE is_current = 1 EXCEPT SELECT sku, product_name, category_code, unit_cost, list_price, "
             "is_active, row_hash FROM silver.product) AS x"
         ).fetchone()[0]
+        # gold against silver after the last day (Task 34): check -> (silver value, gold value)
+        gold_reconciled = {
+            r.check_name: (r.silver_value, r.gold_value)
+            for r in cur.execute(
+                "SELECT check_name, silver_value, gold_value FROM audit.gold_reconciliation WHERE run_id = ?",
+                run_ids[-1],
+            )
+        }
+        # per order month: (months, months not balanced, first month, last month)
+        months = cur.execute(
+            "SELECT COUNT(*), SUM(1 - CAST(is_balanced AS int)), MIN(year_month), MAX(year_month) "
+            "FROM audit.v_sales_reconciliation_by_month"
+        ).fetchone()
         sale_line = "JOIN gold.fact_sales AS s ON s.order_id = r.order_id AND s.line_number = r.line_number"
         # gold.fact_returns against silver: (rows, rows, quantity, quantity, lines that differ,
         # returned value, returned value recomputed from silver)
@@ -609,6 +626,21 @@ def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
         "2026-12-03": (196, 237, 73, True),
         "2026-12-04": (285, 329, 70, True),
     }
+    # "Total net sales in the warehouse equal the cleaned data to the cent" (4.7): every check equal after
+    # every day, and per order month over the three years
+    assert gold_checks_failed == dict.fromkeys(watermark_days, 0)
+    assert gold_reconciled == {
+        "sales_lines": (Decimal("166865"), Decimal("166865")),
+        "sales_quantity": (Decimal("286295"), Decimal("286295")),
+        "sales_net_sales": (Decimal("4980576.86"), Decimal("4980576.86")),
+        "sales_walk_in_net_sales": (Decimal("724108.79"), Decimal("724108.79")),
+        "sales_lines_not_matching": (Decimal("0"), Decimal("0")),
+        "returns_lines": (Decimal("3277"), Decimal("3277")),
+        "returns_quantity": (Decimal("4411"), Decimal("4411")),
+        "returns_returned_value": (Decimal("73810.68"), Decimal("73810.68")),
+        "returns_lines_not_matching": (Decimal("0"), Decimal("0")),
+    }
+    assert tuple(months) == (38, 0, 202311, 202612)  # Nov 2023 to Dec 2026, none unbalanced
     # the returns fact (Task 31): every silver return line once; no return or its sale line was corrected
     assert return_days == {
         "2026-11-27": (2761, 0, 2761),
