@@ -3,8 +3,8 @@
   "extract_date": "2026-11-27",
   "record_count": 3,
   "customers": [
-    {"customer_id": "C001", "name": {"first": "Ada", "last": "Lovelace"}, "contact": {"email": "ADA@EXAMPLE.COM ", "phone": "(612) 555-0101"}, "address": {"city": "Minneapolis", "state": "MN"}, "loyalty_tier": "Gold", "updated_at": "2026-11-01"},
-    {"customer_id": "C002", "name": {"first": "Alan", "last": "Turing"}, "contact": {"email": null, "phone": "414-555-0102"}, "address": {"city": null, "state": "WI"}, "loyalty_tier": "silver", "updated_at": "2026-11-02"},
-    {"customer_id": "C002", "name": {"first": "Alan", "last": "Turing"}, "contact": {"email": null, "phone": "414-555-0102"}, "address": {"city": null, "state": "WI"}, "loyalty_tier": "silver", "updated_at": "2026-11-02"}
+    {"customer_id": "C001", "name": {"first": "Ada", "last": "Lovelace"}, "contact": {"email": "ADA@EXAMPLE.COM ", "phone": "(612) 555-0101"}, "address": {"city": "Minneapolis", "state": "MN"}, "loyalty_tier": "Gold", "updated_at": "2026-11-01T09:15:00"},
+    {"customer_id": "C002", "name": {"first": "Alan", "last": "Turing"}, "contact": {"email": null, "phone": "414-555-0102"}, "address": {"city": null, "state": "WI"}, "loyalty_tier": "silver", "updated_at": "2026-11-02T10:30:00"},
+    {"customer_id": "C002", "name": {"first": "Alan", "last": "Turing"}, "contact": {"email": null, "phone": "414-555-0102"}, "address": {"city": null, "state": "WI"}, "loyalty_tier": "silver", "updated_at": "2026-11-02T10:30:00"}
   ]
 }
