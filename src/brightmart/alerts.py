@@ -303,6 +303,9 @@ def raise_alerts(
     scores: list[LowScore] = []
     try:
         arrived, ever_loaded = files_seen(conn, day.as_of)
+        # a file the run found but could not even read (held open by another program) has no file_log
+        # row: it arrived, and the RUN_FAILED alert names it (Task 38)
+        arrived |= {f.source for f in day.files}
         missing = missing_sources(contracts, sources, arrived, ever_loaded)
         scores = low_scores(conn, day.run_id)
         conn.commit()

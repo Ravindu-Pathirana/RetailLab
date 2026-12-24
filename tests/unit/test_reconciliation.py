@@ -44,7 +44,13 @@ def test_the_balance_is_the_same_five_terms_everywhere():
     reconciliation = _table("reconciliation")
     unexplained = reconciliation.split("rows_unexplained   AS (", 1)[1].split("PERSISTED", 1)[0]
     balanced = reconciliation.split("is_balanced        AS (", 1)[1].split("PERSISTED", 1)[0]
-    assert _terms(unexplained) == _terms(balanced) == TERMS
+    # plus the rows a skipped or failed silver load left waiting for the next run (Task 38, ADR 0033)
+    assert _terms(unexplained) == _terms(balanced) == TERMS | {"rows_waiting"}
+    # the upgrade block of older databases makes the same two columns
+    upgrade = AUDIT.split("IF COL_LENGTH(N'audit.reconciliation', N'rows_waiting') IS NULL", 1)[1]
+    upgrade = upgrade.split("\nGO", 1)[0]
+    for column in ("rows_unexplained AS (", "is_balanced AS ("):
+        assert _terms(upgrade.split(column, 1)[1].split("PERSISTED", 1)[0]) == TERMS | {"rows_waiting"}
     duplicates = reconciliation.split("duplicates_removed AS (", 1)[1].split("PERSISTED", 1)[0]
     assert _terms(duplicates) == {"rows_duplicate", "rows_outdated"}  # brief: "duplicates removed"
     silver_load = _table("silver_load").split("CK_audit_silver_load_balanced CHECK (", 1)[1]

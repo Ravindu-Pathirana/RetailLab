@@ -170,6 +170,22 @@ def test_an_unreachable_mail_server_is_recorded_and_never_raises(env, monkeypatc
     assert alert.status == "FAILED" and alert.error.startswith("ConnectionRefusedError")
 
 
+def test_a_file_that_failed_before_it_was_logged_is_not_missing(env, monkeypatch):
+    """Held open by another program, it could not be read or hashed, so it has no file_log row (Task 38)."""
+    from brightmart import alerts
+
+    monkeypatch.setattr(alerts, "files_seen", lambda conn, as_of: (set(), {"store_master", "erp_products"}))
+    monkeypatch.setattr(alerts, "low_scores", lambda conn, run_id: [])
+    monkeypatch.setattr(alerts, "record", lambda *args: None)
+    held = FileOutcome("sales_20261128.csv", "pos_sales", "FAILED", reason="PermissionError: denied")
+
+    found = raise_alerts(_BrokenConn(), load_settings(), _day("FAILED", files=[held]), ALL, CONTRACTS)
+
+    assert [a.alert_type for a in found] == ["RUN_FAILED", "FILE_MISSING"]
+    assert found[1].subject.endswith(": crm_customers, returns")  # not pos_sales: it is there, and failed
+    assert "sales_20261128.csv" in found[0].body
+
+
 class _BrokenConn:
     """SQL Server went away: every statement fails."""
 

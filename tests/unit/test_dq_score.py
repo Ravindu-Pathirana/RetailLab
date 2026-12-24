@@ -29,11 +29,13 @@ def test_the_score_is_made_from_the_runs_reconciliation():
     assert "WHERE r.run_id = @run_id" in body
     # rejected rows count 0, warned rows 0.5, rounded to 4 decimals (half away from zero for decimals)
     compact = re.sub(r"\s+", " ", body)
-    assert "ROUND((r.rows_received - r.rows_rejected - 0.5 * r.rows_warned) / CAST(r.rows_received" in compact
+    # rows checked = received minus the rows still waiting for silver (failure containment, Task 38)
+    assert "CROSS APPLY (SELECT r.rows_received - r.rows_waiting AS rows_checked) AS c" in compact
+    assert "ROUND((c.rows_checked - r.rows_rejected - 0.5 * r.rows_warned) / CAST(c.rows_checked" in compact
     assert ", 4) AS decimal(5,4))" in compact
-    # nothing received: 0 only when a file was rejected whole, otherwise no score
-    assert "CASE WHEN r.rows_received = 0 THEN 0" in compact
-    assert "AND (r.rows_received > 0 OR r.files_rejected > 0)" in compact
+    # nothing checked: 0 only when a file was rejected whole, otherwise no score
+    assert "CASE WHEN c.rows_checked = 0 THEN 0" in compact
+    assert "AND (c.rows_checked > 0 OR r.files_rejected > 0)" in compact
 
 
 def test_the_formula_is_written_the_same_way_in_the_docs():

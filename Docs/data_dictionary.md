@@ -515,7 +515,8 @@ views, with the brief's metric definitions.
 | `rows_updated` | Updates (corrections). |
 | `rows_warned` | Rows loaded with a warning (inside inserted/updated). |
 | `rows_late_loaded` | Returns loaded once their sale arrived (outside the balance). |
-| `rows_unexplained` | received − (rejected + duplicates removed + inserted + updated): must be 0. |
+| `rows_waiting` | Rows in bronze whose silver load was skipped or failed in this run (a step it needs failed). The next run loads them. |
+| `rows_unexplained` | received − (rejected + duplicates removed + inserted + updated + waiting): must be 0. |
 | `is_balanced` | 1 when nothing is unexplained. |
 
 ### gold.vw_gold_check
