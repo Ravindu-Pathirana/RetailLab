@@ -296,19 +296,23 @@ def raise_alerts(
 
     If the database cannot be read (the run broke because SQL Server went away), the failed-run alert is
     still mailed; only the missing-file and DQ checks, and the audit row, are lost.
+
+    A reprocess or rebuild run (Task 39) only alerts when it fails: it expects no files for its date, and
+    the scores of a reprocessed file were alerted by the daily run that first loaded it.
     """
     if day.run_id is None:
         return []
     missing: list[str] = []
     scores: list[LowScore] = []
     try:
-        arrived, ever_loaded = files_seen(conn, day.as_of)
-        # a file the run found but could not even read (held open by another program) has no file_log
-        # row: it arrived, and the RUN_FAILED alert names it (Task 38)
-        arrived |= {f.source for f in day.files}
-        missing = missing_sources(contracts, sources, arrived, ever_loaded)
-        scores = low_scores(conn, day.run_id)
-        conn.commit()
+        if day.run_type == "DAILY":
+            arrived, ever_loaded = files_seen(conn, day.as_of)
+            # a file the run found but could not even read (held open by another program) has no file_log
+            # row: it arrived, and the RUN_FAILED alert names it (Task 38)
+            arrived |= {f.source for f in day.files}
+            missing = missing_sources(contracts, sources, arrived, ever_loaded)
+            scores = low_scores(conn, day.run_id)
+            conn.commit()
     except Exception:
         log.exception("Run %s: could not read the audit tables for alerts", day.run_id)
         _rollback(conn)

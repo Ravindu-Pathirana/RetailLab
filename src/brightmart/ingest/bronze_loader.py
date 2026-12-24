@@ -131,6 +131,50 @@ def load_to_bronze(
     return LoadResult(file_id, file_hash, total, {table: len(df) for table, df in shaped.items()})
 
 
+def reload_bronze(conn, file_id: int, contract: Contract, validation, run_id: int) -> LoadResult:
+    """Put a LOADED file's rows back into bronze from its archived copy, under the same file_id (Task 39).
+
+    reprocess-file (brightmart.recovery): in ONE transaction, delete every bronze row of the file, insert the
+    rows read again (tagged with the reprocess run), and update rows_read and schema_drift on its file_log
+    row, which stays LOADED (its hash is still the one loaded, so the unique index is not touched). Keeping
+    the file_id keeps every lineage column that points at it (silver, dq_error, silver_load) valid.
+    Any error rolls back: bronze is left exactly as it was, and BronzeLoadError is raised. No FAILED row:
+    the file is still loaded, only the reprocess failed (its step says why).
+    """
+    if not validation.ok:
+        raise ValueError(f"file_id {file_id} did not pass validation: {validation.reason}")
+    shaped = {
+        contract.bronze_tables[table]: shape_for_bronze(df, contract, table)
+        for table, df in validation.tables.items()
+        if table in contract.bronze_tables
+    }
+    total = sum(len(df) for df in shaped.values())
+    cursor = conn.cursor()
+    try:
+        file_hash = cursor.execute(
+            "SELECT file_hash FROM audit.file_log WITH (UPDLOCK) WHERE file_id = ? AND status = 'LOADED'",
+            file_id,
+        ).fetchone()
+        if file_hash is None:
+            raise BronzeLoadError(f"file_id {file_id} is not a LOADED file")
+        for table in sorted(set(contract.bronze_tables.values())):
+            cursor.execute(f"DELETE {table} WHERE file_id = ?", file_id)
+        for table, df in shaped.items():
+            _check_lengths(cursor, table, df)
+            _bulk_insert(cursor, table, df, run_id, file_id)
+        cursor.execute(
+            "UPDATE audit.file_log SET rows_read = ?, schema_drift = ? WHERE file_id = ?",
+            total, validation.drift_json, file_id,
+        )  # fmt: skip
+        conn.commit()
+    except Exception as e:
+        _rollback(conn)
+        if isinstance(e, BronzeLoadError):
+            raise
+        raise BronzeLoadError(f"{type(e).__name__}: {e}", file_id) from e
+    return LoadResult(file_id, file_hash[0], total, {table: len(df) for table, df in shaped.items()})
+
+
 def _columns(cursor, table: str) -> dict[str, int]:
     """{column: max characters} of a bronze table's NVARCHAR columns; -1 means nvarchar(max)."""
     rows = cursor.execute(

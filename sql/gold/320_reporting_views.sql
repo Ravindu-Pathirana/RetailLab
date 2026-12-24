@@ -144,12 +144,14 @@ AS
 SELECT r.run_id,
        r.as_of_date,
        r.trigger_type,
+       r.run_type,
        r.status,
        r.started_at,
        r.finished_at,
        r.duration_s,
        due.due_at,
-       CAST(IIF(r.status = 'SUCCEEDED' AND r.finished_at <= due.due_at, 1, 0) AS bit)  AS is_on_time,
+       CAST(IIF(r.run_type = 'DAILY' AND r.status = 'SUCCEEDED' AND r.finished_at <= due.due_at, 1, 0) AS bit)
+                                                                             AS is_on_time,
        r.files_received,
        r.files_loaded,
        r.files_skipped_duplicate,
@@ -160,7 +162,8 @@ SELECT r.run_id,
        ISNULL(e.rows_warned, 0)                                              AS rows_warned,
        r.steps,
        r.steps_failed,
-       CAST(IIF(r.run_id = (SELECT MAX(run_id) FROM audit.etl_run WHERE status = 'SUCCEEDED'), 1, 0) AS bit)
+       CAST(IIF(r.run_id = (SELECT MAX(run_id) FROM audit.etl_run
+                            WHERE status = 'SUCCEEDED' AND run_type = 'DAILY'), 1, 0) AS bit)
                                                                              AS is_last_success,
        r.message
 FROM audit.v_run_summary AS r

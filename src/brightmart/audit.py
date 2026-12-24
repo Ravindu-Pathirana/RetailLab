@@ -30,19 +30,25 @@ from datetime import date
 
 MESSAGE_MAX = 4000  # etl_run.message and step_log.error_message are nvarchar(4000)
 RUN_STATUSES = ("SUCCEEDED", "FAILED")
+RUN_TYPES = ("DAILY", "REPROCESS", "REBUILD")  # audit.etl_run.run_type (Task 39)
 STEP_STATUSES = ("SUCCEEDED", "FAILED", "SKIPPED")
 
 
-def start_run(conn, as_of: date, trigger: str) -> int:
-    """Insert audit.etl_run (RUNNING; host_name defaults to the client's HOST_NAME()), return run_id."""
+def start_run(conn, as_of: date, trigger: str, run_type: str = "DAILY") -> int:
+    """Insert audit.etl_run (RUNNING; host_name defaults to the client's HOST_NAME()), return run_id.
+
+    run_type: DAILY (run, run-all), REPROCESS (reprocess-file) or REBUILD (rebuild-month)."""
+    if run_type not in RUN_TYPES:
+        raise ValueError(f"run type must be one of {RUN_TYPES}, got {run_type!r}")
     run_id = (
         conn.cursor()
         .execute(
-            """INSERT audit.etl_run (as_of_date, trigger_type, status)
+            """INSERT audit.etl_run (as_of_date, trigger_type, status, run_type)
                OUTPUT inserted.run_id
-               VALUES (?, ?, 'RUNNING')""",
+               VALUES (?, ?, 'RUNNING', ?)""",
             as_of,
             trigger,
+            run_type,
         )
         .fetchone()[0]
     )

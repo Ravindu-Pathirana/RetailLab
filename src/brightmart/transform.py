@@ -182,9 +182,13 @@ def run_layers(
     sources: list[str],
     threshold: float,
     failed_sources: set[str] = frozenset(),
+    only: list[Waiting] | None = None,
 ) -> LayerResult:
     """Silver for every file waiting, then gold, then the checks, each its own step. Never raises for a
-    step that fails: it is recorded, its dependants are skipped, the rest runs."""
+    step that fails: it is recorded, its dependants are skipped, the rest runs.
+
+    only: load exactly these (file, bronze table) pairs into silver instead of the files waiting, even
+    if they were loaded before (reprocess-file, Task 39)."""
     result = LayerResult()
     blocked: dict[str, str] = {}  # step -> why steps that need it must wait
     held: dict[str, str] = {}  # silver step -> FAILED/skipped: later files of that table wait (date order)
@@ -223,7 +227,7 @@ def run_layers(
 
     # 1. silver
     try:
-        waiting = waiting_for_silver(conn, sources)
+        waiting = list(only) if only is not None else waiting_for_silver(conn, sources)
     except Exception as e:  # recorded as its own step; every silver load waits for the next run
         log.exception("Could not list the files waiting for silver")
         _rollback(conn)

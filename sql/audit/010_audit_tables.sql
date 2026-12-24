@@ -1,7 +1,7 @@
 -- Audit trail: what ran, which files, how many rows, what failed (brief 3.2-3.4, 4.4, 5.2).
 -- See Docs/adr/0003-idempotent-file-loading-and-audit.md.
 --
---   audit.etl_run         one row per pipeline run (one --as-of date)
+--   audit.etl_run         one row per pipeline run (one --as-of date, one reprocessed file, one rebuilt month)
 --   audit.file_log        one row per file seen in Landing: path, content hash, status, reason
 --   audit.step_log        one row per step of a run (bronze, silver, gold, dq, alerts)
 --   audit.dq_error        one row per rule broken by a row (silver), REJECT or WARN
@@ -24,8 +24,21 @@ CREATE TABLE audit.etl_run (
     started_at      datetime2(3)   NOT NULL CONSTRAINT DF_audit_etl_run_started DEFAULT SYSDATETIME(),
     finished_at     datetime2(3)   NULL,
     host_name       nvarchar(128)  NOT NULL CONSTRAINT DF_audit_etl_run_host DEFAULT HOST_NAME(),
-    message         nvarchar(4000) NULL               -- failure summary, if any
+    message         nvarchar(4000) NULL,              -- failure summary, if any
+    -- DAILY: a business date from Landing (run, run-all); REPROCESS: one archived file loaded again
+    -- (reprocess-file); REBUILD: one month of the gold facts built again from silver (rebuild-month)
+    run_type        varchar(20)    NOT NULL
+        CONSTRAINT DF_audit_etl_run_type DEFAULT 'DAILY'
+        CONSTRAINT CK_audit_etl_run_type CHECK (run_type IN ('DAILY', 'REPROCESS', 'REBUILD'))
 );
+GO
+
+-- Upgrade for databases built before Task 39 (reprocess a file, rebuild a month, ADR 0034): every earlier run
+-- was a daily run.
+IF COL_LENGTH(N'audit.etl_run', N'run_type') IS NULL
+    ALTER TABLE audit.etl_run ADD run_type varchar(20) NOT NULL
+        CONSTRAINT DF_audit_etl_run_type DEFAULT 'DAILY'
+        CONSTRAINT CK_audit_etl_run_type CHECK (run_type IN ('DAILY', 'REPROCESS', 'REBUILD'));
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_etl_run_as_of')

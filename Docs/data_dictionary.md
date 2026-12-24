@@ -413,19 +413,21 @@ views, with the brief's metric definitions.
 
 ### gold.vw_pipeline_run
 
-- **Grain:** one row per run (business date). Last load time = `finished_at` where `is_last_success` = 1.
+- **Grain:** one row per run: a business date (DAILY), a reprocessed file or a rebuilt month. Last load time =
+  `finished_at` where `is_last_success` = 1.
 
 | Column | Meaning |
 | --- | --- |
 | `run_id` | Run number. |
 | `as_of_date` | Business date the run processed. |
 | `trigger_type` | AGENT (the 06:15 job), MANUAL or TEST. |
+| `run_type` | DAILY (a business date from Landing), REPROCESS (one file loaded again: `as_of_date` = its landing date) or REBUILD (one month of gold facts built again: `as_of_date` = the 1st of the month). |
 | `status` | SUCCEEDED, FAILED or RUNNING. |
 | `started_at` | Start time. |
 | `finished_at` | End time. |
 | `duration_s` | Seconds. |
 | `due_at` | When the report must be loaded: the day after `as_of_date` at 07:00 (brief 5.1; the job starts 06:15). |
-| `is_on_time` | 1 when the run SUCCEEDED and finished by `due_at`. Look at AGENT runs: a manual replay of old days is late by design. |
+| `is_on_time` | 1 when a DAILY run SUCCEEDED and finished by `due_at`. Look at AGENT runs: a manual replay of old days is late by design. |
 | `files_received` | Files found in Landing for the date. |
 | `files_loaded` | Files loaded into bronze. |
 | `files_skipped_duplicate` | Files skipped: the same content was already loaded. |
@@ -436,7 +438,7 @@ views, with the brief's metric definitions.
 | `rows_warned` | Rows loaded with a warning. |
 | `steps` | Steps of the run. |
 | `steps_failed` | Steps that failed. |
-| `is_last_success` | 1 for the latest successful run. |
+| `is_last_success` | 1 for the latest successful DAILY run. |
 | `message` | The run's summary. |
 
 ### gold.vw_rejected_rows

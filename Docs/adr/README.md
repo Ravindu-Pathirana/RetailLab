@@ -39,6 +39,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0031 | [A SQL Server Agent job at 06:15 runs yesterday and catches up missed days](0031-agent-job.md) | Proposed |
 | 0032 | [The pipeline sends its own e-mail alerts after each run, one per kind of problem](0032-email-alerts.md) | Proposed |
 | 0033 | [A failure stops only what depends on it; the work left waits for the next run](0033-failure-containment.md) | Proposed |
+| 0034 | [Reprocess a file from its archived copy; rebuild a month of gold from silver](0034-reprocess-file-rebuild-month.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
