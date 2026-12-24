@@ -24,6 +24,7 @@ BRONZE = [
     "pos_sales",
     "returns",
 ]
+SILVER_TABLES = ["return_line", "sales_line", "customer", "product", "category", "store"]
 
 
 def _real_dataset() -> list[tuple]:
@@ -83,6 +84,14 @@ def test_db(env, monkeypatch):
             for table in ("silver_load", "dq_error"):
                 cur.execute(
                     f"DELETE audit.{table} WHERE run_id = ? "
+                    "OR file_id IN (SELECT file_id FROM audit.file_log WHERE run_id = ?)",
+                    run_id,
+                    run_id,
+                )
+            # silver rows a test committed (test_one_day runs whole days): of the run, or from its files
+            for table in SILVER_TABLES:
+                cur.execute(
+                    f"DELETE silver.{table} WHERE run_id = ? "
                     "OR file_id IN (SELECT file_id FROM audit.file_log WHERE run_id = ?)",
                     run_id,
                     run_id,

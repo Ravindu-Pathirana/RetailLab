@@ -93,8 +93,10 @@ Two levels (requirement 8.3):
 | End-to-end | `pytest -m e2e` | SQL Server with `RetailDW_Test` built (`.\scripts\build_database.ps1 -Server localhost -Database RetailDW_Test`) | locally, before a PR that touches loading or SQL |
 
 The end-to-end tests run the pipeline against `RetailDW_Test` and delete what they wrote.
-`tests/e2e/test_one_day.py` runs Day 0 and Day 1 through the CLI on the small hand-made files in
-`tests/fixtures/landing/`, and `tests/e2e/test_row_counts.py` replays the whole real dataset when
+`tests/e2e/test_one_day.py` runs Day 0 and Day 1 end to end on the small hand-made files in
+`tests/fixtures/landing/`: the CLI loads bronze, then silver, gold and the reconciliations run, and it
+checks every layer, row by row (about 2 s). Until the pipeline wires silver and gold in (Task 67) the test
+calls those procedures itself, in the pipeline's order. `tests/e2e/test_row_counts.py` replays the whole real dataset when
 it is present under `DATA_ROOT`. CI loads (collects) the end-to-end tests without running them, so
 a broken import in them still fails the check.
 

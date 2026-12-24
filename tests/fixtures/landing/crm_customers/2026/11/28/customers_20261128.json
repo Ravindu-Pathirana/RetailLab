@@ -3,7 +3,7 @@
   "extract_date": "2026-11-28",
   "record_count": 2,
   "customers": [
-    {"customer_id": "C002", "name": {"first": "Alan", "last": "Turing"}, "contact": {"email": "alan@example.com", "phone": "414-555-0102"}, "address": {"city": "Milwaukee", "state": "WI"}, "loyalty_tier": "Gold", "updated_at": "2026-11-28"},
-    {"customer_id": "C999", "name": {"first": "Grace", "last": "Hopper"}, "contact": {"email": "grace@example.com", "phone": null}, "address": {"city": "Denver", "state": "CO"}, "loyalty_tier": "Bronze", "updated_at": "2026-11-28"}
+    {"customer_id": "C002", "name": {"first": "Alan", "last": "Turing"}, "contact": {"email": "alan@example.com", "phone": "414-555-0102"}, "address": {"city": "Milwaukee", "state": "WI"}, "loyalty_tier": "Gold", "updated_at": "2026-11-28T08:00:00"},
+    {"customer_id": "C999", "name": {"first": "Grace", "last": "Hopper"}, "contact": {"email": "grace@example.com", "phone": null}, "address": {"city": "Denver", "state": "CO"}, "loyalty_tier": "Bronze", "updated_at": "2026-11-28T08:00:00"}
   ]
 }
