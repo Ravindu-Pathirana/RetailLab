@@ -9,10 +9,10 @@ Run in file-name order to rebuild `RetailDW` on an empty server:
 | Folder | What lives here |
 | --- | --- |
 | `00_setup` | Database and schemas |
-| `audit` | `etl_run`, `file_log`, `step_log`, `dq_rule`, `dq_error`, `dq_score`, `watermark`, `silver_load`, `reconciliation` (`010`); views `v_run_summary`, `v_run_log`, `v_schema_drift`, `v_dq_error`, `v_dq_score` (`020`); DQ score `usp_score_run` (`030`, ADR 0017); watermarks `fn_watermark`, `usp_move_watermark` (`040`, ADR 0026) |
+| `audit` | `etl_run`, `file_log`, `step_log`, `dq_rule`, `dq_error`, `dq_score`, `watermark`, `silver_load`, `reconciliation`, `gold_reconciliation` (`010`); views `v_run_summary`, `v_run_log`, `v_schema_drift`, `v_dq_error`, `v_dq_score` (`020`); DQ score `usp_score_run` (`030`, ADR 0017); watermarks `fn_watermark`, `usp_move_watermark` (`040`, ADR 0026) |
 | `bronze` | One table per source, every column NVARCHAR, exactly as delivered (`100`); view `audit.v_bronze_row_counts` (`110`) |
 | `silver` | One table per business entity, primary key = business key, typed, standard codes enforced by CHECK constraints, lineage + `row_hash` on every row (`200`, ADR 0009); cleaning rules: functions `fn_clean_text`/`fn_clean_code`/`fn_clean_amount`, date parser `fn_parse_date`/`fn_parse_timestamp`, table `standard_value`, views `v_clean_<bronze table>` (`205`, ADR 0010, 0011); reject rules `fn_reject_<bronze table>(@file_id)` and their catalogue `audit.dq_rule` (`207`, ADR 0012); warning rules `fn_warn_<bronze table>(@file_id)`, same catalogue, severity WARN (`208`, ADR 0013); `usp_log_row_rules` writes both to `audit.dq_error` (`209`, ADR 0014); load: `usp_load_table` loads one bronze table of one file (duplicates removed, corrections applied, every row counted) and `usp_recheck_late_returns` loads returns whose sale arrived after them (`210`, ADR 0015); reconciliation per source per run: `audit.usp_reconcile_run` (`220`, ADR 0016) |
-| `gold` | Star schema: calendar `dim_date`, filled by `usp_load_dim_date` / `usp_fill_dim_date` (`300_dim_date`, ADR 0019); stores `dim_store`, SCD Type 1, loaded by `usp_load_dim_store` (`301_dim_store`, ADR 0020); products `dim_product`, SCD Type 2, loaded by `usp_load_dim_product` (`302_dim_product`, ADR 0021); customers `dim_customer`, SCD Type 2 with inferred members for late-arriving customers and the walk-in member (key -1, ADR 0025), loaded by `usp_load_dim_customer` (`303_dim_customer`, ADR 0022); sales fact `fact_sales`, one row per order line, loaded by `usp_load_fact_sales` after the dimensions (`310_fact_sales`, ADR 0023); returns fact `fact_returns`, one row per return line, loaded by `usp_load_fact_returns` after `fact_sales` (`311_fact_returns`, ADR 0024); views for Power BI |
+| `gold` | Star schema: calendar `dim_date`, filled by `usp_load_dim_date` / `usp_fill_dim_date` (`300_dim_date`, ADR 0019); stores `dim_store`, SCD Type 1, loaded by `usp_load_dim_store` (`301_dim_store`, ADR 0020); products `dim_product`, SCD Type 2, loaded by `usp_load_dim_product` (`302_dim_product`, ADR 0021); customers `dim_customer`, SCD Type 2 with inferred members for late-arriving customers and the walk-in member (key -1, ADR 0025), loaded by `usp_load_dim_customer` (`303_dim_customer`, ADR 0022); sales fact `fact_sales`, one row per order line, loaded by `usp_load_fact_sales` after the dimensions (`310_fact_sales`, ADR 0023); returns fact `fact_returns`, one row per return line, loaded by `usp_load_fact_returns` after `fact_sales` (`311_fact_returns`, ADR 0024); gold against silver: `audit.usp_reconcile_gold`, views `audit.v_gold_reconciliation`, `audit.v_sales_reconciliation_by_month` (`330_reconciliation`, ADR 0027); views for Power BI |
 
 Rules of thumb:
 
@@ -121,6 +121,27 @@ FROM audit.silver_load AS l
 JOIN audit.file_log AS f ON f.file_id = l.file_id
 WHERE l.run_id = 7
 ORDER BY f.source_name, l.table_name;
+```
+
+## Gold against silver (gold.fact_sales = silver to the cent)
+
+"Total net sales in the warehouse equal the cleaned data to the cent" (requirement 4.7, ADR 0027). Call it at
+the end of a run, after the gold loads. It compares the whole warehouse with the whole cleaned data: lines,
+units, net sales, walk-in net sales and returned value as totals, plus a line-by-line check (missing lines, a
+different amount, a correction not copied) that also catches differences cancelling out in a total.
+
+```sql
+DECLARE @failed int;
+EXEC audit.usp_reconcile_gold @run_id = 7, @checks_failed = @failed OUTPUT;   -- 0 = gold equals silver
+
+-- The checks of the latest run
+SELECT check_name, silver_value, gold_value, difference, is_balanced
+FROM audit.v_gold_reconciliation
+WHERE run_id = (SELECT MAX(run_id) FROM audit.gold_reconciliation)
+ORDER BY check_name;
+
+-- Where a difference is: per order month
+SELECT * FROM audit.v_sales_reconciliation_by_month WHERE is_balanced = 0 ORDER BY year_month;
 ```
 
 ## Data-quality score

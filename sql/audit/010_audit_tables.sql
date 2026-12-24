@@ -10,6 +10,7 @@
 --   audit.watermark       the last point loaded, per incremental process
 --   audit.silver_load     the silver load's counts per run, file and bronze table
 --   audit.reconciliation  received = rejected + duplicates + new + updates, per source per run
+--   audit.gold_reconciliation  gold against silver per check per run: net sales equal to the cent
 -- Every script must be re-runnable: guarded CREATEs only.
 
 IF OBJECT_ID(N'audit.etl_run') IS NULL
@@ -295,6 +296,24 @@ GO
 IF COL_LENGTH(N'audit.dq_score', N'files_rejected') IS NULL
     ALTER TABLE audit.dq_score ADD files_rejected int NOT NULL
         CONSTRAINT DF_audit_dq_score_files_rejected DEFAULT 0;
+GO
+
+-- Gold against silver (Task 34, requirement 4.7, ADR 0027): "Total net sales in the warehouse equal the cleaned
+-- data to the cent." One row per check per run, written by audit.usp_reconcile_gold (sql/gold/330): the value
+-- in silver (the cleaned data), the value in gold (the warehouse), and whether they are equal. Counts are
+-- stored as decimals too, so one table holds every check.
+IF OBJECT_ID(N'audit.gold_reconciliation') IS NULL
+CREATE TABLE audit.gold_reconciliation (
+    run_id       int           NOT NULL
+        CONSTRAINT FK_audit_gold_reconciliation_run REFERENCES audit.etl_run (run_id),
+    check_name   varchar(50)   NOT NULL,         -- e.g. sales_net_sales; listed in sql/gold/330
+    silver_value decimal(18,2) NOT NULL,
+    gold_value   decimal(18,2) NOT NULL,
+    difference   AS (gold_value - silver_value) PERSISTED,
+    is_balanced  AS (CONVERT(bit, CASE WHEN gold_value = silver_value THEN 1 ELSE 0 END)) PERSISTED,
+    checked_at   datetime2(3)  NOT NULL CONSTRAINT DF_audit_gold_reconciliation_checked DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_audit_gold_reconciliation PRIMARY KEY (run_id, check_name)
+);
 GO
 
 -- High-water mark per incremental process (e.g. 'gold.fact_sales', Task 33, ADR 0026): the last run whose
