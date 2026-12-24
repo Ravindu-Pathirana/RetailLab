@@ -254,3 +254,278 @@ The returns. Built by `sql/gold/311_fact_returns.sql` (Task 31, ADR 0024).
 | `updated_run_id` | int | The run that last corrected it; empty if never. | (empty) |
 | `inserted_at` | datetime2(3) | When the return was added. | the time of that run |
 | `updated_at` | datetime2(3) | When the return was last corrected; empty if never. | (empty) |
+
+# Reporting views (Power BI)
+
+Power BI reads these views, never the tables (`sql/gold/320_reporting_views.sql`, Task 68, ADR 0030). A table
+can then change without breaking the report, as long as its view returns the same columns. Each view below
+lists exactly its columns: `tests/e2e/test_reporting_views.py` compares them with SQL Server, and
+`tests/unit/test_reporting_views.py` checks that every view has a section here. Measures (net sales, order
+count, average order value, gross margin %, return rate, walk-in share, loyalty customers) are DAX over these
+views, with the brief's metric definitions.
+
+### gold.vw_sales
+
+- **Grain:** one row per order line, as `gold.fact_sales`.
+
+| Column | Meaning |
+| --- | --- |
+| `order_id` | Order number. Order count = distinct `order_id`. |
+| `line_number` | Line within the order. |
+| `date_key` | Order date → `gold.vw_date`. |
+| `store_key` | → `gold.vw_store`. |
+| `product_key` | Product version valid on the order date → `gold.vw_product`. |
+| `customer_key` | Customer version valid on the order date → `gold.vw_customer`; -1 for walk-in. |
+| `customer_id` | The customer's business id, NULL for walk-in. Loyalty customers = distinct `customer_id`. |
+| `is_walk_in` | 1 when the sale had no customer. |
+| `payment_method` | Card, Cash, ... (standard spelling). |
+| `quantity` | Units sold. |
+| `unit_price` | Price per unit. |
+| `discount_pct` | Discount as a fraction (0.10 = 10 %). |
+| `gross_sales` | quantity × unit_price. |
+| `discount_amount` | gross_sales − net_sales. |
+| `net_sales` | Net sales of the line, rounded to the cent (half away from zero). Sum it for totals. |
+| `unit_cost` | Unit cost of the product version valid on the order date. |
+| `cost_of_sales` | quantity × unit_cost. |
+| `gross_margin` | net_sales − cost_of_sales. |
+| `is_below_cost` | 1 when net_sales < cost_of_sales. |
+
+### gold.vw_returns
+
+- **Grain:** one row per return line, as `gold.fact_returns`.
+
+| Column | Meaning |
+| --- | --- |
+| `return_id` | Return number. |
+| `order_id` | The returned sale line's order ... |
+| `line_number` | ... and line. |
+| `date_key` | Return date → `gold.vw_date`. |
+| `order_date_key` | Order date of the returned sale line (return rate counts sales from the first return date). |
+| `store_key` | Store of the sale. |
+| `product_key` | Product version of the sale. |
+| `customer_key` | Customer version of the sale; -1 for walk-in. |
+| `is_walk_in` | 1 when the sale had no customer. |
+| `reason` | Damaged, Expired, Wrong item, Changed mind, Not as described, or `Not given`. |
+| `quantity` | Units returned. |
+| `returned_value` | quantity × the sale line's net sales per unit, rounded to the cent. |
+
+### gold.vw_date
+
+- **Grain:** one row per calendar day; mark it as the date table in Power BI. Columns as `gold.dim_date`.
+
+| Column | Meaning |
+| --- | --- |
+| `date_key` | yyyymmdd. |
+| `calendar_date` | The date. |
+| `year` | Calendar year. |
+| `quarter` | 1-4. |
+| `quarter_name` | Q1-Q4. |
+| `year_quarter` | e.g. 2026-Q4. |
+| `month` | 1-12. |
+| `month_name` | January ... |
+| `month_short` | Jan ... |
+| `year_month` | yyyymm. |
+| `year_month_name` | e.g. Nov 2026. |
+| `month_start_date` | First day of the month. |
+| `month_end_date` | Last day of the month. |
+| `day_of_month` | 1-31. |
+| `day_of_year` | 1-366. |
+| `day_of_week` | ISO: Monday 1 ... Sunday 7. |
+| `day_name` | Monday ... |
+| `day_short` | Mon ... |
+| `is_weekend` | 1 on Saturday and Sunday. |
+| `iso_week` | ISO week number. |
+| `iso_year` | ISO week-numbering year. |
+| `week_start_date` | Monday of the week. |
+| `same_weekday_last_year` | The date 364 days earlier (same weekday). |
+
+### gold.vw_store
+
+- **Grain:** one row per store (SCD type 1: current values).
+
+| Column | Meaning |
+| --- | --- |
+| `store_key` | Surrogate key. |
+| `store_code` | e.g. STR001. |
+| `store_name` | Store name. |
+| `city` | City; may be empty (warned in silver). |
+| `state` | Two-letter state. |
+| `region` | Region; row-level security filters on it. |
+| `open_date` | Opening day (Denver's performance since opening, question 6). |
+
+### gold.vw_product
+
+- **Grain:** one row per product version (SCD type 2).
+
+| Column | Meaning |
+| --- | --- |
+| `product_key` | Surrogate key of the version. |
+| `sku` | Product code. |
+| `version_number` | 1, 2, ... per SKU. |
+| `product_name` | Name. |
+| `category_code` | Category code. |
+| `category_name` | Category name. |
+| `department` | Department. |
+| `unit_cost` | Unit cost of this version. |
+| `list_price` | List price of this version. |
+| `is_active` | Active in the ERP. |
+| `valid_from` | First day of the version. |
+| `valid_to` | Last day (9999-12-31 when current). |
+| `is_current` | 1 for the current version. |
+
+### gold.vw_customer
+
+- **Grain:** one row per customer version (SCD type 2), plus the walk-in member (key -1). No e-mail or phone.
+
+| Column | Meaning |
+| --- | --- |
+| `customer_key` | Surrogate key of the version; -1 = walk-in. |
+| `customer_id` | Business id (WALK-IN for the walk-in member). |
+| `version_number` | 1, 2, ... per customer. |
+| `first_name` | First name. |
+| `last_name` | Last name. |
+| `city` | City of this version. |
+| `state` | State of this version. |
+| `loyalty_tier` | Bronze, Silver, Gold, Platinum (Walk-in, Unknown for a placeholder): the tier at the time of purchase. |
+| `is_inferred` | 1 for a placeholder made from a sale before the CRM sent the customer. |
+| `is_walk_in` | 1 for the walk-in member. |
+| `valid_from` | First day of the version. |
+| `valid_to` | Last day (9999-12-31 when current). |
+| `is_current` | 1 for the current version. |
+
+### gold.vw_monthly_sales
+
+- **Grain:** one row per order month and store. The query the report's monthly figures must match (7.2), and
+  the monthly sales query timed in the performance report (6.1).
+
+| Column | Meaning |
+| --- | --- |
+| `year_month` | yyyymm of the order date. |
+| `month_start_date` | First day of the month. |
+| `region` | Region of the store. |
+| `store_code` | Store code. |
+| `store_name` | Store name. |
+| `order_lines` | Order lines. |
+| `order_count` | Distinct orders in that month and store. |
+| `quantity` | Units sold. |
+| `net_sales` | Sum of the lines' rounded net sales. |
+| `average_order_value` | net_sales ÷ order_count, rounded to the cent. |
+
+### gold.vw_pipeline_run
+
+- **Grain:** one row per run (business date). Last load time = `finished_at` where `is_last_success` = 1.
+
+| Column | Meaning |
+| --- | --- |
+| `run_id` | Run number. |
+| `as_of_date` | Business date the run processed. |
+| `trigger_type` | AGENT (the 06:15 job), MANUAL or TEST. |
+| `status` | SUCCEEDED, FAILED or RUNNING. |
+| `started_at` | Start time. |
+| `finished_at` | End time. |
+| `duration_s` | Seconds. |
+| `files_received` | Files found in Landing for the date. |
+| `files_loaded` | Files loaded into bronze. |
+| `files_skipped_duplicate` | Files skipped: the same content was already loaded. |
+| `files_rejected` | Files sent to Rejected (name, unreadable, columns). |
+| `files_failed` | Files that failed to load (they stay in Landing). |
+| `rows_loaded` | Rows read from the loaded files. |
+| `rows_rejected` | Rows rejected by a rule (a row breaking two rules counts once). |
+| `rows_warned` | Rows loaded with a warning. |
+| `steps` | Steps of the run. |
+| `steps_failed` | Steps that failed. |
+| `is_last_success` | 1 for the latest successful run. |
+| `message` | The run's summary. |
+
+### gold.vw_rejected_rows
+
+- **Grain:** one row per run, file, table and rule. The rows themselves are in `audit.v_dq_error`.
+
+| Column | Meaning |
+| --- | --- |
+| `run_id` | Run that checked the rows. |
+| `landing_date` | Landing date of the file. |
+| `source_name` | Source. |
+| `file_name` | File. |
+| `table_name` | Bronze table (the ERP file has two). |
+| `severity` | REJECT (row not loaded) or WARN (loaded). |
+| `rule_code` | Rule, see `Docs/dq_rules.md`. |
+| `rule_description` | What the rule checks. |
+| `column_name` | Column the rule reads. |
+| `rows_found` | Rows that broke the rule. |
+| `example_bad_value` | One of the bad values, as delivered. |
+
+### gold.vw_dq_score
+
+- **Grain:** one row per source per run (requirement 3.4).
+
+| Column | Meaning |
+| --- | --- |
+| `run_id` | Run. |
+| `as_of_date` | Business date. |
+| `run_status` | Status of the run. |
+| `source_name` | Source. |
+| `rows_checked` | Rows received. |
+| `rows_rejected` | Rows rejected. |
+| `rows_warned` | Rows warned. |
+| `files_rejected` | Files rejected. |
+| `score` | (received − rejected − 0.5 × warned) ÷ received, 0 to 1. |
+| `threshold` | Score below which an alert is sent. |
+| `is_below_threshold` | 1 when score < threshold. |
+| `is_latest` | 1 for the source's most recent score. |
+
+### gold.vw_file_arrival
+
+- **Grain:** one row per file that arrived. A file of landing date D is due at 07:00 on D + 1 (the 06:15 job
+  must have loaded it by then); processed later = late. Files that never arrived come with the expected-file
+  calendar (Task 69).
+
+| Column | Meaning |
+| --- | --- |
+| `file_id` | File number. |
+| `run_id` | Run that processed it. |
+| `source_name` | Source. |
+| `file_name` | File name as delivered. |
+| `landing_date` | Business date (its Landing folder). |
+| `status` | LOADED, SKIPPED_DUPLICATE, REJECTED or FAILED. |
+| `rows_read` | Rows in the file. |
+| `reject_reason` | Why it was rejected or failed. |
+| `duplicate_of_file_id` | The file it repeats, if skipped. |
+| `has_schema_drift` | 1 when it had columns the contract does not know. |
+| `due_at` | Landing date + 1 day, 07:00. |
+| `processed_at` | When the run finished with it. |
+| `is_late` | 1 when processed after `due_at`. |
+| `hours_late` | Hours after `due_at` (0 when on time). |
+
+### gold.vw_reconciliation
+
+- **Grain:** one row per source per run (requirement 3.3).
+
+| Column | Meaning |
+| --- | --- |
+| `run_id` | Run. |
+| `as_of_date` | Business date. |
+| `source_name` | Source. |
+| `rows_received` | Rows received. |
+| `rows_rejected` | Rows rejected. |
+| `duplicates_removed` | Duplicates and outdated rows removed. |
+| `rows_inserted` | New rows. |
+| `rows_updated` | Updates (corrections). |
+| `rows_warned` | Rows loaded with a warning (inside inserted/updated). |
+| `rows_late_loaded` | Returns loaded once their sale arrived (outside the balance). |
+| `rows_unexplained` | received − (rejected + duplicates removed + inserted + updated): must be 0. |
+| `is_balanced` | 1 when nothing is unexplained. |
+
+### gold.vw_gold_check
+
+- **Grain:** one row per check per run (requirement 4.7, ADR 0027).
+
+| Column | Meaning |
+| --- | --- |
+| `run_id` | Run. |
+| `as_of_date` | Business date. |
+| `check_name` | e.g. sales_net_sales, returns_returned_value. |
+| `silver_value` | Value in the cleaned data. |
+| `gold_value` | Value in the warehouse. |
+| `difference` | gold − silver. |
+| `is_balanced` | 1 when equal. |
