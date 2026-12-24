@@ -7,8 +7,8 @@ bronze, silver and gold layers, and served to a Power BI report every morning by
 
 > Status: **one command runs a day from Landing to gold**: validate, load once, skip re-sent files,
 > archive or reject, clean into silver with the rejects kept, build the gold star schema, reconcile and
-> score every run, one run at a time, every step in the audit trail. Alerts, the Agent job script and the
-> data generator are still stubs marked `TODO(you)`.
+> score every run, one run at a time, every step in the audit trail; a SQL Server Agent job runs it every
+> morning at 06:15. Alerts and the data generator are still stubs marked `TODO(you)`.
 
 ```text
 Landing folder ──► bronze (as delivered) ──► silver (typed, clean) ──► gold (star schema) ──► Power BI
@@ -90,7 +90,20 @@ failed day so that later days never land before it. Exit codes: 0 ok, 1 failed, 
 arguments wrong, 3 another run is active. On the provided data, Day 0 takes about 30 s and each daily
 drop about 1 s.
 
-The SQL Server Agent job runs `scripts\run_pipeline.ps1` at 06:15 (see `scripts\create_agent_job.sql`).
+### Daily job (SQL Server Agent)
+
+The job **BrightMart daily pipeline** runs `scripts\run_pipeline.ps1` every day at 06:15, i.e.
+`run --as-of <yesterday> --catch-up --trigger AGENT`: first any earlier day still waiting in Landing
+(a morning the laptop was off), oldest first, then yesterday. A failed run fails the job step and is
+retried once after 10 minutes (ADR 0031).
+
+```powershell
+sqlcmd -S localhost -E -C -I -d msdb -i scripts\create_agent_job.sql      # install / update (re-runnable)
+sqlcmd -S localhost -E -C -I -d msdb -Q "EXEC dbo.sp_start_job @job_name = N'BrightMart daily pipeline'"
+sqlcmd -S localhost -E -C -I -d msdb -Q "EXEC dbo.sp_help_jobsteplog @job_name = N'BrightMart daily pipeline'"
+```
+
+Each run is an AGENT row in `gold.vw_pipeline_run`; `is_on_time` says whether it finished by 07:00.
 
 ## Tests
 
