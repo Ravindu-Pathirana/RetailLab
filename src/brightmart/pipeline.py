@@ -11,7 +11,8 @@ One day (Task 14), recorded as one audit.etl_run row, each step as an audit.step
   3. silver, gold and the checks (transform.run_layers, Task 67): every file waiting for silver, the
                 gold dimensions and facts, then reconciliation, DQ score and gold reconciliation, each
                 its own step; a step that fails skips only the steps that need it.
-  4. alerts: later (M4).
+  4. alerts     after the run is recorded (alerts.raise_alerts, Task 37): an e-mail for a failed run, a
+                missing expected file or a low DQ score, each written to audit.alert_log.
 The etl_run row ends SUCCEEDED, or FAILED when a file failed to load (it stays in Landing for the
 next run) or a step failed. A REJECTED or SKIPPED file is the pipeline working as designed, not a
 failed run. bronze_only=True (CLI --bronze-only) stops after step 2: the e2e tests that drive silver
@@ -35,6 +36,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from brightmart import audit
+from brightmart.alerts import Alert, raise_alerts
 from brightmart.config import Settings
 from brightmart.contracts import load_contracts
 from brightmart.ingest.process import FileOutcome, process_file
@@ -67,6 +69,7 @@ class DayResult:
     files: list[FileOutcome] = field(default_factory=list)
     message: str = ""
     layers: LayerResult | None = None  # silver, gold and the checks; None with bronze_only
+    alerts: list[Alert] = field(default_factory=list)  # raised after the run was recorded (Task 37)
 
     @property
     def ok(self) -> bool:
@@ -229,6 +232,10 @@ def run_day(
     except Exception:  # SQL Server is gone: the next run closes this row as abandoned (lock.py)
         log.exception("Could not record the end of run %s", result.run_id)
     log.info("Run %s for %s %s: %s", result.run_id, as_of, result.status, result.message)
+    try:  # after the run is recorded: the alerts read its final status, files and scores
+        result.alerts = raise_alerts(conn, settings, result, sources, contracts)
+    except Exception:  # an alert must never break the pipeline
+        log.exception("Run %s: alerts failed", result.run_id)
     return result
 
 

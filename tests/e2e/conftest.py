@@ -105,6 +105,7 @@ def test_db(env, monkeypatch):
             cur.execute("UPDATE gold.dim_customer SET updated_run_id = NULL WHERE updated_run_id = ?", run_id)
             cur.execute("DELETE gold.dim_customer WHERE inserted_run_id = ?", run_id)
             cur.execute("DELETE audit.watermark WHERE last_run_id = ?", run_id)  # the gold loads' marks
+            cur.execute("DELETE audit.alert_log WHERE run_id = ?", run_id)  # alerts raised after the run
             cur.execute("DELETE audit.etl_run WHERE run_id = ?", run_id)
         conn.commit()
     except Exception:

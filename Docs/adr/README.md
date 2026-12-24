@@ -37,10 +37,10 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0029 | [One run does bronze, silver, gold and the checks; a failed step skips only what needs it](0029-pipeline-wiring.md) | Proposed |
 | 0030 | [Power BI reads thin gold.vw_* views, one per table, plus pipeline-health views](0030-reporting-views.md) | Proposed |
 | 0031 | [A SQL Server Agent job at 06:15 runs yesterday and catches up missed days](0031-agent-job.md) | Proposed |
+| 0032 | [The pipeline sends its own e-mail alerts after each run, one per kind of problem](0032-email-alerts.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
 - Late-arriving customers: inferred member vs. re-pointing facts later
-- Where alerts come from (Python SMTP vs. Database Mail)
 - Indexing for the 0.5M-row monthly query (columnstore vs. rowstore)
 - Power BI storage mode (Import vs. DirectQuery)

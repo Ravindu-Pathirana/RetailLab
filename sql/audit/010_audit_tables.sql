@@ -344,3 +344,30 @@ BEGIN
     ALTER TABLE audit.watermark ADD rows_read int NOT NULL;
 END;
 GO
+
+-- One row per alert the pipeline raised (Task 37, brief 5.3, ADR 0032): a failed run, a missing expected file
+-- or a low data-quality score, after the run is recorded. status = SENT (the mail server took it), FAILED (it
+-- did not: error says why; the run's own status is not changed) or NOT_SENT (ALERT_TO is empty, e.g. tests).
+-- A run that could not start at all (SQL Server down) is mailed too (RUN_NOT_STARTED) but has no row here.
+IF OBJECT_ID(N'audit.alert_log') IS NULL
+CREATE TABLE audit.alert_log (
+    alert_id    int IDENTITY(1,1) CONSTRAINT PK_audit_alert_log PRIMARY KEY,
+    run_id      int            NOT NULL CONSTRAINT FK_audit_alert_log_run REFERENCES audit.etl_run (run_id),
+    as_of_date  date           NOT NULL,
+    alert_type  varchar(20)    NOT NULL
+        CONSTRAINT CK_audit_alert_log_type
+        CHECK (alert_type IN ('RUN_FAILED', 'FILE_MISSING', 'DQ_SCORE_LOW')),
+    subject     nvarchar(400)  NOT NULL,
+    body        nvarchar(4000) NOT NULL,
+    recipients  nvarchar(400)  NOT NULL,
+    status      varchar(20)    NOT NULL
+        CONSTRAINT CK_audit_alert_log_status CHECK (status IN ('SENT', 'FAILED', 'NOT_SENT')),
+    error       nvarchar(1000) NULL,
+    created_at  datetime2(3)   NOT NULL CONSTRAINT DF_audit_alert_log_created DEFAULT SYSDATETIME(),
+    CONSTRAINT CK_audit_alert_log_error CHECK (status = 'SENT' OR error IS NOT NULL)
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_alert_log_run')
+CREATE INDEX IX_audit_alert_log_run ON audit.alert_log (run_id);
+GO

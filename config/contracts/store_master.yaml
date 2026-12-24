@@ -2,6 +2,7 @@
 source: store_master
 file_pattern: 'stores_\d{8}\.csv'
 format: csv
+arrival: on_change         # a full snapshot only when something changed (Day 0, then rarely): alert only if never received (ADR 0032)
 required_columns:
   stores: [store_code, store_name, city, state, region, open_date]
 business_key:

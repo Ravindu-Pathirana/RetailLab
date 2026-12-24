@@ -1,6 +1,7 @@
 source: erp_products
 file_pattern: 'products_\d{8}\.xlsx'
 format: xlsx
+arrival: on_change         # a full snapshot only when something changed (Day 0, then rarely): alert only if never received (ADR 0032)
 required_columns:          # one entry per sheet
   Products: [SKU, Product Name, Category Code, Unit Cost, List Price, Is Active]
   Categories: [Category Code, Category Name, Department]
