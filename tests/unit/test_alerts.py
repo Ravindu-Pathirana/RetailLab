@@ -76,7 +76,7 @@ def test_only_the_sources_of_the_run_are_checked():
 # --- what each alert says -------------------------------------------------------------------------------
 
 
-def test_a_clean_run_raises_nothing():
+def test_a_clean_run_raises_nothing(env):
     assert build_alerts(_day(), [], [], CONTRACTS, load_settings()) == []
 
 
