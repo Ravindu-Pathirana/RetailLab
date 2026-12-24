@@ -121,6 +121,16 @@ Every alert except `RUN_NOT_STARTED` is in `audit.alert_log` with status SENT, F
 not take it) or NOT_SENT (`ALERT_TO` empty). On the laptop the mails go to smtp4dev
 (`SMTP_HOST=localhost`, `SMTP_PORT=25`; web page at http://localhost:5000).
 
+### When something fails
+
+A failure stops only what depends on it (brief 5.4, ADR 0033). A file that cannot be loaded stays in
+Landing, and the other files go on. A step that fails or waits makes every step that needs it SKIPPED,
+with the reason ("waits for silver pos_sales (FAILED)"). Everything else runs, the checks always run, and
+the run is FAILED (exit code 1, RUN_FAILED mail). The rows that waited are counted as `rows_waiting` in
+the reconciliation. The next run loads them first, in date order, so fixing the cause and running again
+is all it takes. [Docs/failure_containment.md](Docs/failure_containment.md) lists what each step needs,
+what happens for each kind of failure, and how to show it.
+
 ## Tests
 
 Two levels (requirement 8.3):

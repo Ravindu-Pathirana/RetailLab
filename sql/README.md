@@ -105,7 +105,7 @@ EXEC audit.usp_reconcile_run @run_id = 7, @sources_unbalanced = @unbalanced OUTP
 -- The run, per source
 SELECT r.source_name, r.files_loaded, r.files_rejected, r.files_skipped, r.rows_received, r.rows_rejected,
        r.duplicates_removed, r.rows_inserted AS new_rows, r.rows_updated AS updates, r.rows_warned,
-       r.rows_late_loaded, r.rows_unexplained, r.is_balanced
+       r.rows_late_loaded, r.rows_waiting, r.rows_unexplained, r.is_balanced
 FROM audit.reconciliation AS r
 WHERE r.run_id = 7;
 

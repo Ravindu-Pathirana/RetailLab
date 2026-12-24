@@ -232,7 +232,8 @@ GO
 -- audit.usp_reconcile_run (sql/silver/220):
 --   rows received = rejected + duplicates removed + new + updates.
 -- rows_received is counted in bronze (rows of the files the run loaded), the rest comes from
--- audit.silver_load: a file loaded into bronze but never into silver leaves rows_unexplained > 0.
+-- audit.silver_load. A file in bronze whose silver load was skipped or failed in the run (failure
+-- containment, Task 38) is rows_waiting: the next run loads it. Any other gap is rows_unexplained > 0.
 -- Rows loaded with a warning count as loaded (new, updated or duplicate), not as rejected.
 -- Whole files rejected or skipped as re-sent never reach bronze: they are counted as files only.
 IF OBJECT_ID(N'audit.reconciliation') IS NULL
@@ -252,10 +253,12 @@ CREATE TABLE audit.reconciliation (
     rows_updated       int          NOT NULL,        -- business key already loaded (corrections)
     rows_warned        int          NOT NULL,        -- loaded with a warning: inside the counts above
     rows_late_loaded   int          NOT NULL,        -- earlier runs' rejected returns loaded by this run
+    rows_waiting       int          NOT NULL         -- in bronze, silver load skipped or failed: next run
+        CONSTRAINT DF_audit_reconciliation_waiting DEFAULT 0,
     rows_unexplained   AS (rows_received - rows_rejected - rows_duplicate - rows_outdated
-                           - rows_inserted - rows_updated) PERSISTED,
+                           - rows_inserted - rows_updated - rows_waiting) PERSISTED,
     is_balanced        AS (CONVERT(bit, CASE WHEN rows_received = rows_rejected + rows_duplicate + rows_outdated
-                                                                + rows_inserted + rows_updated
+                                                                + rows_inserted + rows_updated + rows_waiting
                                              THEN 1 ELSE 0 END)) PERSISTED,
     computed_at        datetime2(3) NOT NULL
         CONSTRAINT DF_audit_reconciliation_computed DEFAULT SYSDATETIME(),
@@ -263,8 +266,28 @@ CREATE TABLE audit.reconciliation (
     CONSTRAINT CK_audit_reconciliation_counts CHECK (
         files_loaded >= 0 AND files_rejected >= 0 AND files_skipped >= 0
         AND rows_received >= 0 AND rows_rejected >= 0 AND rows_duplicate >= 0 AND rows_outdated >= 0
-        AND rows_inserted >= 0 AND rows_updated >= 0 AND rows_warned >= 0 AND rows_late_loaded >= 0)
+        AND rows_inserted >= 0 AND rows_updated >= 0 AND rows_warned >= 0 AND rows_late_loaded >= 0),
+    CONSTRAINT CK_audit_reconciliation_waiting CHECK (rows_waiting >= 0)
 );
+GO
+
+-- Upgrade for databases built before Task 38 (failure containment, ADR 0033): rows whose silver load was
+-- skipped or failed wait in bronze for the next run; they are counted as waiting, not as unexplained.
+-- The two computed columns are made again with the new term (dynamic SQL: the batch must compile before
+-- rows_waiting exists).
+IF COL_LENGTH(N'audit.reconciliation', N'rows_waiting') IS NULL
+BEGIN
+    ALTER TABLE audit.reconciliation ADD rows_waiting int NOT NULL
+        CONSTRAINT DF_audit_reconciliation_waiting DEFAULT 0
+        CONSTRAINT CK_audit_reconciliation_waiting CHECK (rows_waiting >= 0);
+    ALTER TABLE audit.reconciliation DROP COLUMN rows_unexplained, is_balanced;
+    EXEC (N'ALTER TABLE audit.reconciliation ADD
+        rows_unexplained AS (rows_received - rows_rejected - rows_duplicate - rows_outdated
+                             - rows_inserted - rows_updated - rows_waiting) PERSISTED,
+        is_balanced AS (CONVERT(bit, CASE WHEN rows_received = rows_rejected + rows_duplicate + rows_outdated
+                                                              + rows_inserted + rows_updated + rows_waiting
+                                          THEN 1 ELSE 0 END)) PERSISTED;');
+END;
 GO
 
 -- DQ score (3.4, Task 24, ADR 0017), one row per source per run, shown in the report; a score below
@@ -276,7 +299,7 @@ IF OBJECT_ID(N'audit.dq_score') IS NULL
 CREATE TABLE audit.dq_score (
     run_id          int          NOT NULL CONSTRAINT FK_audit_dq_score_run REFERENCES audit.etl_run (run_id),
     source_name     varchar(50)  NOT NULL,
-    rows_checked    int          NOT NULL,           -- rows received (reconciliation)
+    rows_checked    int          NOT NULL,           -- rows received minus rows waiting (reconciliation)
     rows_rejected   int          NOT NULL,
     rows_warned     int          NOT NULL,           -- loaded, but broke a WARN rule
     files_rejected  int          NOT NULL CONSTRAINT DF_audit_dq_score_files_rejected DEFAULT 0,

@@ -10,8 +10,10 @@
 -- It writes one audit.reconciliation row per source that had a file in the run, replacing the run's rows
 -- if it is called again:
 --   rows_received   counted in bronze: the rows of the files this run loaded into bronze, or loaded into
---                   silver again (a reprocessed file). Not taken from the silver load, so a file that
---                   reached bronze but never silver shows up as rows_unexplained > 0 (is_balanced = 0);
+--                   silver again (a reprocessed file). Not taken from the silver load;
+--   rows_waiting    the part of rows_received with no silver load at all yet: the step was skipped (it
+--                   waits for a step that failed) or failed itself, and the next run loads it (failure
+--                   containment, Task 38, ADR 0033). The same test as transform.waiting_for_silver;
 --   the rest        summed from audit.silver_load (the silver load's own counts, sql/silver/210) for this
 --                   run: rejected, duplicate + outdated (= duplicates removed), inserted (new), updated,
 --                   warned (inside the others), late loaded (returns of earlier runs, outside the balance);
@@ -71,11 +73,15 @@ BEGIN
            SUM(ISNULL(l.rows_inserted, 0))   AS rows_inserted,
            SUM(ISNULL(l.rows_updated, 0))    AS rows_updated,
            SUM(ISNULL(l.rows_warned, 0))     AS rows_warned,
-           SUM(ISNULL(l.rows_late_loaded, 0)) AS rows_late_loaded
+           SUM(ISNULL(l.rows_late_loaded, 0)) AS rows_late_loaded,
+           SUM(IIF(r.rows_received IS NOT NULL AND w.file_id IS NULL, r.rows_received, 0)) AS rows_waiting
     INTO #rows
     FROM #received AS r
     FULL JOIN (SELECT * FROM audit.silver_load WHERE run_id = @run_id) AS l
         ON l.file_id = r.file_id AND l.table_name = r.table_name
+    LEFT JOIN (SELECT DISTINCT file_id, table_name FROM audit.silver_load    -- loaded into silver by any run
+               WHERE file_id IN (SELECT file_id FROM #scope)) AS w
+        ON w.file_id = r.file_id AND w.table_name = r.table_name
     JOIN audit.file_log AS f ON f.file_id = COALESCE(r.file_id, l.file_id)
     GROUP BY f.source_name;
 
@@ -94,12 +100,12 @@ BEGIN
 
     INSERT audit.reconciliation (run_id, source_name, files_loaded, files_rejected, files_skipped,
                                  rows_received, rows_rejected, rows_duplicate, rows_outdated, rows_inserted,
-                                 rows_updated, rows_warned, rows_late_loaded)
+                                 rows_updated, rows_warned, rows_late_loaded, rows_waiting)
     SELECT @run_id, s.source_name,
            ISNULL(f.files_loaded, 0), ISNULL(f.files_rejected, 0), ISNULL(f.files_skipped, 0),
            ISNULL(r.rows_received, 0), ISNULL(r.rows_rejected, 0), ISNULL(r.rows_duplicate, 0),
            ISNULL(r.rows_outdated, 0), ISNULL(r.rows_inserted, 0), ISNULL(r.rows_updated, 0),
-           ISNULL(r.rows_warned, 0), ISNULL(r.rows_late_loaded, 0)
+           ISNULL(r.rows_warned, 0), ISNULL(r.rows_late_loaded, 0), ISNULL(r.rows_waiting, 0)
     FROM (SELECT source_name FROM #files UNION SELECT source_name FROM #rows) AS s
     LEFT JOIN #files AS f ON f.source_name = s.source_name
     LEFT JOIN #rows AS r ON r.source_name = s.source_name;

@@ -241,7 +241,8 @@ CROSS APPLY (SELECT DATEADD(HOUR, 31, CAST(f.landing_date AS datetime2(3))) AS d
 GO
 
 -- Reconciliation per source per run (requirement 3.3): received = rejected + duplicates removed + new +
--- updates; rows_late_loaded (returns whose sale arrived later) are outside the balance.
+-- updates + waiting (rows whose silver load was skipped or failed: the next run loads them, Task 38);
+-- rows_late_loaded (returns whose sale arrived later) are outside the balance.
 CREATE OR ALTER VIEW gold.vw_reconciliation
 AS
 SELECT c.run_id,
@@ -254,6 +255,7 @@ SELECT c.run_id,
        c.rows_updated,
        c.rows_warned,
        c.rows_late_loaded,
+       c.rows_waiting,
        c.rows_unexplained,
        c.is_balanced
 FROM audit.reconciliation AS c

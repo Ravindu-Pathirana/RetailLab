@@ -238,3 +238,103 @@ def test_needs_name_only_real_steps_and_point_backwards():
         assert step in order
         for dep in needs:
             assert dep in order and order.index(dep) < order.index(step), (step, dep)
+
+
+# --- Task 38: failure containment (brief 5.4, ADR 0033) ---
+
+
+def test_a_later_file_of_a_table_waits_for_an_earlier_one_that_failed(monkeypatch):
+    """Files of one table load in landing-date order: Day 1's stores wait for Day 0's, other tables go on."""
+    conn = FakeConn(
+        [
+            Waiting(1, "store_master", "store_master", D0),
+            Waiting(6, "store_master", "store_master", D1),
+            Waiting(7, "crm_customers", "crm_customer", D1),
+        ]
+    )
+    real = FakeCursor.execute
+
+    def day0_stores_break(self, sql, *params):
+        if "usp_load_table" in sql and params[0] == 1:
+            raise RuntimeError("deadlock")
+        return real(self, sql, *params)
+
+    monkeypatch.setattr(FakeCursor, "execute", day0_stores_break)
+    result = _run(conn)
+
+    silver = [(s["step"], s["file_id"], s["status"]) for s in conn.steps if s["step"].startswith("silver")]
+    assert silver == [
+        ("silver store_master", 1, "FAILED"),
+        ("silver store_master", 6, "SKIPPED"),
+        ("silver crm_customer", 7, "SUCCEEDED"),
+    ]
+    assert conn.steps[1]["error"] == "waits for an earlier file of the same table (FAILED)"
+    assert result.failed
+
+
+def test_a_file_failed_in_bronze_does_not_hold_back_an_older_file_of_its_table():
+    """Today's store file stayed in Landing; an older one already in bronze still loads (it is earlier)."""
+    older = [Waiting(1, "store_master", "store_master", D0), Waiting(3, "pos_sales", "pos_sales", D0)]
+    conn = FakeConn(older)
+
+    _run(conn, failed_sources={"store_master"})
+
+    steps = dict(_steps(conn))
+    assert steps["silver store_master"] == "SUCCEEDED"
+    assert steps["silver pos_sales"] == "SKIPPED"  # today's stores are still missing
+    assert conn.steps[1]["error"] == "waits for silver store_master (a store_master file FAILED in bronze)"
+
+
+def test_the_dq_score_waits_when_the_reconciliation_breaks():
+    """The score is made from the run's reconciliation counts: without them it would score nothing."""
+    conn = FakeConn(fail={"audit.usp_reconcile_run"})
+
+    result = _run(conn)
+
+    assert _steps(conn)[-3:] == [
+        ("check reconcile_run", "FAILED"),
+        ("check dq_score", "SKIPPED"),
+        ("check reconcile_gold", "SUCCEEDED"),  # does not need the run's reconciliation
+    ]
+    assert conn.steps[-2]["error"] == "waits for check reconcile_run (FAILED)"
+    assert result.failed and result.sources_below_threshold is None
+
+
+def test_a_check_that_finds_a_difference_holds_nothing_back():
+    conn = FakeConn(outputs={"audit.usp_reconcile_run": (1,), "audit.usp_score_run": (3,)})
+
+    result = _run(conn)
+
+    assert _steps(conn)[-3:] == [
+        ("check reconcile_run", "FAILED"),
+        ("check dq_score", "SUCCEEDED"),  # the reconciliation rows exist: they only do not add up
+        ("check reconcile_gold", "SUCCEEDED"),
+    ]
+    assert result.sources_below_threshold == 3
+
+
+def test_when_the_waiting_files_cannot_be_listed_silver_waits_and_the_rest_runs(monkeypatch):
+    conn = FakeConn()
+    real = FakeCursor.execute
+
+    def listing_breaks(self, sql, *params):
+        if "FROM audit.file_log AS f" in " ".join(sql.split()):
+            raise RuntimeError("timeout")
+        return real(self, sql, *params)
+
+    monkeypatch.setattr(FakeCursor, "execute", listing_breaks)
+    result = _run(conn)
+
+    assert _steps(conn) == [
+        (transform.PLAN, "FAILED"),
+        ("gold dim_date", "SUCCEEDED"),
+        ("gold dim_store", "SKIPPED"),
+        ("gold dim_product", "SKIPPED"),
+        ("gold dim_customer", "SKIPPED"),
+        ("gold fact_sales", "SKIPPED"),
+        ("gold fact_returns", "SKIPPED"),
+        *[(name, "SUCCEEDED") for name in CHECKS],
+    ]
+    assert conn.steps[0]["error"] == "RuntimeError: timeout"
+    assert conn.steps[2]["error"] == "waits for silver store_master (silver plan FAILED)"
+    assert result.failed

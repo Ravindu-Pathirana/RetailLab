@@ -35,6 +35,7 @@ COLUMNS = [
     "rows_updated",
     "rows_warned",
     "rows_late_loaded",
+    "rows_waiting",
     "rows_unexplained",
     "is_balanced",
 ]
@@ -55,7 +56,7 @@ def expected(files_loaded: int = 1, **found) -> dict[str, int]:
     outcomes = ("rows_rejected", "rows_duplicate", "rows_outdated", "rows_inserted", "rows_updated")
     row["rows_received"] = found.get("rows_received", sum(row[c] for c in outcomes))
     row["duplicates_removed"] = row["rows_duplicate"] + row["rows_outdated"]
-    row["rows_unexplained"] = row["rows_received"] - sum(row[c] for c in outcomes)
+    row["rows_unexplained"] = row["rows_received"] - sum(row[c] for c in outcomes) - row["rows_waiting"]
     row["is_balanced"] = int(row["rows_unexplained"] == 0)
     return row
 
@@ -117,13 +118,27 @@ def test_a_source_with_two_sheets_adds_them_up(db):
     assert reconciliation(cur, run_id)["erp_products"] == expected(rows_inserted=2, rows_rejected=1)
 
 
-def test_a_file_that_reached_bronze_but_not_silver_does_not_balance(db):
-    """The silver load of a file failed or was never run: its rows are received but not explained."""
+def test_a_file_that_reached_bronze_but_not_silver_is_waiting(db):
+    """Its silver load was skipped (a step it needs failed) or failed itself: the rows are received and
+    wait in bronze for the next run (failure containment, Task 38, ADR 0033). Counted, not unexplained."""
     cur, _, run_id = db
     insert_rows(db, "returns", [RETURN, {**RETURN, "return_id": "RT2"}], "returns")
+    assert reconcile_run(cur, run_id) == 0
+    row = reconciliation(cur, run_id)["returns"]
+    found = (row["rows_received"], row["rows_waiting"], row["rows_unexplained"], row["is_balanced"])
+    assert found == (2, 2, 0, 1)
+
+
+def test_rows_that_differ_from_their_silver_load_are_unexplained(db):
+    """The silver load's own counts no longer match bronze (a row deleted after the load): not balanced."""
+    cur, _, run_id = db
+    file_id = insert_rows(db, "returns", [RETURN, {**RETURN, "return_id": "RT2"}], "returns")
+    load_table(cur, file_id, "returns", run_id)
+    cur.execute("DELETE bronze.[returns] WHERE file_id = ? AND source_row_num = 2", file_id)
     assert reconcile_run(cur, run_id) == 1
     row = reconciliation(cur, run_id)["returns"]
-    assert (row["rows_received"], row["rows_unexplained"], row["is_balanced"]) == (2, 2, 0)
+    found = (row["rows_received"], row["rows_waiting"], row["rows_unexplained"], row["is_balanced"])
+    assert found == (1, 0, -1, 0)
 
 
 def test_whole_files_rejected_or_skipped_are_counted_as_files_not_rows(db):

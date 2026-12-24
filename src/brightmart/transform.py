@@ -1,4 +1,4 @@
-"""Silver, gold and the checks of one run, after bronze (Task 67, brief 1.1 and 5.4, ADR 0029).
+"""Silver, gold and the checks of one run, after bronze (Task 67 and 38, brief 1.1 and 5.4, ADR 0029, 0033).
 
 pipeline.run_day calls run_layers() once the day's files are in bronze. Every piece of work is one
 audit.step_log row (audit.step), in this order:
@@ -16,12 +16,18 @@ Waiting for silver = a LOADED file with no audit.silver_load row for that bronze
 the files this run just loaded; after a failure (a step failed, the process was killed) the next run picks
 up what was left, in landing-date order, so no file is loaded into bronze and then forgotten.
 
-Containing failures (brief 5.4): "If one step fails, steps that don't depend on it still run, and the run
-is marked as failed." NEEDS lists what each step depends on. A step whose dependency FAILED, or was
-itself skipped, or whose source had a file FAILED in bronze this run, is SKIPPED with the reason (its
-files stay waiting for the next run). Everything else runs. The checks always run: after a failure they
-show where the warehouse stopped. A check that finds a difference (a source unbalanced, a gold check
-failed) fails its step, so the run is FAILED. A low DQ score does not fail the run: it alerts.
+Containing failures (brief 5.4, ADR 0033): "If one step fails, steps that don't depend on it still run,
+and the run is marked as failed." NEEDS lists what each step depends on. A step is SKIPPED, with the
+reason, when
+  - a step it needs FAILED or was itself skipped, or a file of a source it needs FAILED in bronze;
+  - it is a silver load and an earlier file of the same table FAILED or was skipped in this run: files of
+    one table load in landing-date order (a delta builds on the one before it).
+Its files stay waiting for the next run (audit.reconciliation counts them as rows_waiting). Everything
+else runs. The checks always run: after a failure they show where the warehouse stopped. A check that
+finds a difference (a source unbalanced, a gold check failed) fails its step, so the run is FAILED, but
+holds nothing back: only a check that breaks does (the DQ score is made from the reconciliation). A low
+DQ score does not fail the run: it alerts. If even the list of files waiting for silver cannot be read,
+one step "silver plan" FAILED holds back every silver load; gold and the checks still run.
 
 Each step commits its own work (audit.finish_step commits with the step row), like the procedures'
 own transactions: a failure rolls back only the step that broke.
@@ -49,6 +55,7 @@ SILVER_TABLES = [
 ]
 SILVER_STEPS = {f"silver {table}" for _, table in SILVER_TABLES}  # one per file and bronze table
 RECHECK = "silver recheck_late_returns"
+PLAN = "silver plan"  # a step only when the files waiting for silver cannot be listed
 GOLD_STEPS = [
     "gold dim_date",
     "gold dim_store",
@@ -77,6 +84,7 @@ NEEDS = {
         "gold dim_customer",
     ],
     "gold fact_returns": ["silver returns", "gold fact_sales"],
+    "check dq_score": ["check reconcile_run"],  # scored from the run's reconciliation counts
 }
 
 
@@ -179,17 +187,22 @@ def run_layers(
     step that fails: it is recorded, its dependants are skipped, the rest runs."""
     result = LayerResult()
     blocked: dict[str, str] = {}  # step -> why steps that need it must wait
+    held: dict[str, str] = {}  # silver step -> FAILED/skipped: later files of that table wait (date order)
     for source, table in SILVER_TABLES:
         if source in failed_sources:
             blocked[f"silver {table}"] = f"a {source} file FAILED in bronze"
 
     def run_step(name: str, work, source: str | None = None, file_id: int | None = None) -> None:
         waits = [dep for dep in NEEDS.get(name, []) if dep in blocked]
-        if waits:
-            reason = "waits for " + ", ".join(f"{dep} ({blocked[dep]})" for dep in waits)
+        reasons = [f"{dep} ({blocked[dep]})" for dep in waits]
+        if name in held:
+            reasons.insert(0, f"an earlier file of the same table ({held[name]})")
+        if reasons:
+            reason = "waits for " + ", ".join(reasons)
             step_id = audit.start_step(conn, run_id, name, source)
             audit.finish_step(conn, step_id, "SKIPPED", 0, reason, file_id)
             blocked.setdefault(name, "skipped")
+            held.setdefault(name, "skipped")
             result.steps.append((name, "SKIPPED", reason))
             log.warning("Step %s skipped: %s", name, reason)
             return
@@ -200,17 +213,27 @@ def run_layers(
                 if problem:
                     s.status, s.error = "FAILED", problem
         except Exception as e:  # recorded as FAILED by audit.step; the steps that do not need it go on
-            blocked[name] = "FAILED"
+            blocked[name] = held[name] = "FAILED"
             result.steps.append((name, "FAILED", f"{type(e).__name__}: {e}"))
             log.exception("Step %s failed", name)
             return
-        if problem:
-            blocked[name] = "FAILED"
+        if problem:  # a check found a difference: the run fails, the steps after it still have their input
             log.error("Step %s failed: %s", name, problem)
         result.steps.append((name, "FAILED" if problem else "SUCCEEDED", problem))
 
     # 1. silver
-    for item in plan_silver(waiting_for_silver(conn, sources)):
+    try:
+        waiting = waiting_for_silver(conn, sources)
+    except Exception as e:  # recorded as its own step; every silver load waits for the next run
+        log.exception("Could not list the files waiting for silver")
+        _rollback(conn)
+        error = f"{type(e).__name__}: {e}"
+        audit.finish_step(conn, audit.start_step(conn, run_id, PLAN), "FAILED", 0, error)
+        result.steps.append((PLAN, "FAILED", error))
+        waiting = []
+        for _, table in SILVER_TABLES:
+            blocked.setdefault(f"silver {table}", f"{PLAN} FAILED")
+    for item in plan_silver(waiting):
         if item == RECHECK:
             run_step(
                 RECHECK, lambda cur: (_out(cur, "silver.usp_recheck_late_returns", [run_id], 1)[0], None)
@@ -258,6 +281,13 @@ def run_layers(
     run_step("check dq_score", score)
     run_step("check reconcile_gold", reconcile_gold)
     return result
+
+
+def _rollback(conn) -> None:
+    try:
+        conn.rollback()
+    except Exception:
+        pass
 
 
 def _out(cur, proc: str, params: list, outputs: int) -> list[int]:
