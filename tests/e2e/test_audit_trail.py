@@ -75,7 +75,7 @@ def _rows(conn, sql, *params):
 def test_a_day_is_recorded_step_by_step_and_can_be_queried(test_db, env, monkeypatch):
     conn, run_ids = test_db
     drop_file(env, "pos_sales", "20261127", "sales_history_20231129_20261127.csv", SALES)
-    _, day0 = pipeline.run(load_settings(), date(2026, 11, 27), trigger="TEST")
+    _, day0 = pipeline.run(load_settings(), date(2026, 11, 27), trigger="TEST", bronze_only=True)
     run_ids.append(day0[0].run_id)
 
     drop_file(env, "pos_sales", "20261128", "sales_20261128.csv", SALES)  # same bytes: re-sent
@@ -90,7 +90,7 @@ def test_a_day_is_recorded_step_by_step_and_can_be_queried(test_db, env, monkeyp
         real(cursor, table, df, run_id, file_id)
 
     monkeypatch.setattr(bronze_loader, "_bulk_insert", stores_fail)
-    code, day1 = pipeline.run(load_settings(), date(2026, 11, 28), trigger="TEST")
+    code, day1 = pipeline.run(load_settings(), date(2026, 11, 28), trigger="TEST", bronze_only=True)
     run_id = day1[0].run_id
     run_ids.append(run_id)
     assert code == pipeline.EXIT_FAILED

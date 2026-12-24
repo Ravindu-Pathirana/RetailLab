@@ -152,7 +152,7 @@ DATE_COLUMNS = [  # clean view, bronze table, column
 def test_every_real_date_is_parsed_like_the_reference(test_db, env):
     conn, run_ids = test_db
     copy_dataset(env)
-    code, days = pipeline.run_all(load_settings(), trigger="TEST")
+    code, days = pipeline.run_all(load_settings(), trigger="TEST", bronze_only=True)
     run_ids += [d.run_id for d in days]
     assert code == 0
     cur = conn.cursor()

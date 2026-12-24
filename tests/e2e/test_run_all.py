@@ -62,7 +62,7 @@ def test_run_all_loads_each_day_in_order_and_a_rerun_changes_nothing(test_db, en
     drop_file(env, "pos_sales", "20261127", "sales_history_20231129_20261127.csv", _sales("2026-11-27", 20))
     drop_file(env, "pos_sales", "20261128", "sales-final.csv", _sales("2026-11-28", 1))  # wrong name
 
-    code, days = pipeline.run_all(load_settings(), trigger="TEST")
+    code, days = pipeline.run_all(load_settings(), trigger="TEST", bronze_only=True)
     run_ids += [d.run_id for d in days]
 
     assert code == 0 and [str(d.as_of) for d in days] == ["2026-11-27", "2026-11-28"]
@@ -89,5 +89,5 @@ def test_run_all_loads_each_day_in_order_and_a_rerun_changes_nothing(test_db, en
     assert not any((env / "Landing").rglob("*.csv"))  # everything moved
     assert (env / "Rejected" / "pos_sales" / "2026" / "11" / "28" / "sales-final.csv").exists()
 
-    again, nothing = pipeline.run_all(load_settings(), trigger="TEST")
+    again, nothing = pipeline.run_all(load_settings(), trigger="TEST", bronze_only=True)
     assert again == 0 and nothing == []  # Landing is empty: no run row, no change

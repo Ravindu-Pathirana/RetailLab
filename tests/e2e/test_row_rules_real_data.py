@@ -202,7 +202,7 @@ def _silver_check(cur, bronze: str) -> tuple[int, int, int]:
 def test_real_data_rules_silver_load_reconciliation_and_scores(test_db, env):
     conn, run_ids = test_db
     copy_dataset(env)
-    code, days = pipeline.run_all(load_settings(), trigger="TEST")
+    code, days = pipeline.run_all(load_settings(), trigger="TEST", bronze_only=True)
     run_ids += [d.run_id for d in days]
     assert code == 0
     cur = conn.cursor()

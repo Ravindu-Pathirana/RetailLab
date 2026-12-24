@@ -2,15 +2,16 @@
 
 Examples:
     python -m brightmart run --as-of 2026-11-27 --dry-run      # validate that day's files, touch nothing
-    python -m brightmart run --as-of 2026-11-28                 # load one business date
+    python -m brightmart run --as-of 2026-11-28                 # one business date: bronze, silver, gold
+    python -m brightmart run --as-of 2026-11-28 --bronze-only   # stop after bronze (tests, timing)
     python -m brightmart run --as-of 2026-11-28 --source pos_sales
     python -m brightmart run-all                                # every date in Landing, oldest first
     python -m brightmart run-all --until 2026-11-30 --dry-run   # which days and files it would take
     python -m brightmart check-counts                           # file rows = file_log = bronze, per file
     python -m brightmart check-counts --as-of 2026-11-28
 
-Exit codes (pipeline.EXIT_*): 0 ok, 1 a file failed to load or the run broke (check-counts: a count
-differs), 2 settings or arguments wrong, 3 another run is active (nothing changed).
+Exit codes (pipeline.EXIT_*): 0 ok, 1 a file failed to load, a step failed or the run broke (check-counts:
+a count differs), 2 settings or arguments wrong, 3 another run is active (nothing changed).
 """
 
 from __future__ import annotations
@@ -50,6 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
         default="MANUAL",
         help="Recorded in audit.etl_run (the SQL Agent job passes AGENT)",
     )
+    common.add_argument(
+        "--bronze-only",
+        action="store_true",
+        help="Load the files into bronze and stop: no silver, gold or checks",
+    )
 
     run = sub.add_parser("run", parents=[common], help="Process one business date from Landing")
     run.add_argument(
@@ -85,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.dry_run:
                 _print_plan(pipeline.plan(settings, args.as_of, args.sources), settings, args.as_of)
                 return pipeline.EXIT_OK
-            code, days = pipeline.run(settings, args.as_of, args.sources, args.trigger)
+            code, days = pipeline.run(settings, args.as_of, args.sources, args.trigger, args.bronze_only)
         elif args.command == "check-counts":
             return _check_counts(settings, args.as_of)
         elif args.command == "run-all":
@@ -97,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"== {as_of}")
                     _print_plan(pipeline.plan(settings, as_of, args.sources), settings, as_of)
                 return pipeline.EXIT_OK
-            code, days = pipeline.run_all(settings, args.sources, args.trigger, args.until)
+            code, days = pipeline.run_all(settings, args.sources, args.trigger, args.until, args.bronze_only)
         else:  # pragma: no cover - argparse refuses other commands
             return pipeline.EXIT_CONFIG
     except pipeline.UnknownSourceError as exc:
@@ -167,6 +173,10 @@ def _print_day(day: pipeline.DayResult) -> None:
         else:
             detail = f.reason or ""
         print(f"   {f.status:<17} {f.source:<15} {f.file_name:<45} {detail}")
+    if day.layers:
+        for name, status, error in day.layers.steps:
+            if status != "SUCCEEDED":
+                print(f"   {status:<17} {name:<61} {error or ''}")
 
 
 if __name__ == "__main__":

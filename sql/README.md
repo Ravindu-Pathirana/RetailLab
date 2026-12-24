@@ -69,7 +69,7 @@ file rejected by validation; the reason is in `error_message`); `FAILED` with th
 
 ## Loading silver by hand
 
-The pipeline will call these per landing date (Task 67). By hand, for one file:
+Every run calls these for each file still waiting for silver (`brightmart/transform.py`). By hand, for one file:
 
 ```sql
 -- One bronze table of one LOADED file into silver: logs its rejects and warnings, then loads the rest.
@@ -96,7 +96,7 @@ FROM silver.sales_line WHERE updated_at IS NOT NULL;
 
 Per source per run (requirement 3.3, ADR 0016): rows received = rejected + duplicates removed + new +
 updates. Received is counted in bronze; the other numbers are the silver load's own counts
-(`audit.silver_load`). Call it after the run's silver load (the pipeline will, Task 67):
+(`audit.silver_load`). Every run calls it after its gold loads (`brightmart/transform.py`); by hand:
 
 ```sql
 DECLARE @unbalanced int;
