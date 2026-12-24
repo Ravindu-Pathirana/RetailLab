@@ -12,7 +12,7 @@ Run in file-name order to rebuild `RetailDW` on an empty server:
 | `audit` | `etl_run`, `file_log`, `step_log`, `dq_rule`, `dq_error`, `dq_score`, `watermark`, `silver_load`, `reconciliation`, `gold_reconciliation` (`010`); views `v_run_summary`, `v_run_log`, `v_schema_drift`, `v_dq_error`, `v_dq_score` (`020`); DQ score `usp_score_run` (`030`, ADR 0017); watermarks `fn_watermark`, `usp_move_watermark` (`040`, ADR 0026) |
 | `bronze` | One table per source, every column NVARCHAR, exactly as delivered (`100`); view `audit.v_bronze_row_counts` (`110`) |
 | `silver` | One table per business entity, primary key = business key, typed, standard codes enforced by CHECK constraints, lineage + `row_hash` on every row (`200`, ADR 0009); cleaning rules: functions `fn_clean_text`/`fn_clean_code`/`fn_clean_amount`, date parser `fn_parse_date`/`fn_parse_timestamp`, table `standard_value`, views `v_clean_<bronze table>` (`205`, ADR 0010, 0011); reject rules `fn_reject_<bronze table>(@file_id)` and their catalogue `audit.dq_rule` (`207`, ADR 0012); warning rules `fn_warn_<bronze table>(@file_id)`, same catalogue, severity WARN (`208`, ADR 0013); `usp_log_row_rules` writes both to `audit.dq_error` (`209`, ADR 0014); load: `usp_load_table` loads one bronze table of one file (duplicates removed, corrections applied, every row counted) and `usp_recheck_late_returns` loads returns whose sale arrived after them (`210`, ADR 0015); reconciliation per source per run: `audit.usp_reconcile_run` (`220`, ADR 0016) |
-| `gold` | Star schema: calendar `dim_date`, filled by `usp_load_dim_date` / `usp_fill_dim_date` (`300_dim_date`, ADR 0019); stores `dim_store`, SCD Type 1, loaded by `usp_load_dim_store` (`301_dim_store`, ADR 0020); products `dim_product`, SCD Type 2, loaded by `usp_load_dim_product` (`302_dim_product`, ADR 0021); customers `dim_customer`, SCD Type 2 with inferred members for late-arriving customers and the walk-in member (key -1, ADR 0025), loaded by `usp_load_dim_customer` (`303_dim_customer`, ADR 0022); sales fact `fact_sales`, one row per order line, loaded by `usp_load_fact_sales` after the dimensions (`310_fact_sales`, ADR 0023); returns fact `fact_returns`, one row per return line, loaded by `usp_load_fact_returns` after `fact_sales` (`311_fact_returns`, ADR 0024); gold against silver: `audit.usp_reconcile_gold`, views `audit.v_gold_reconciliation`, `audit.v_sales_reconciliation_by_month` (`330_reconciliation`, ADR 0027); views for Power BI |
+| `gold` | Star schema: calendar `dim_date`, filled by `usp_load_dim_date` / `usp_fill_dim_date` (`300_dim_date`, ADR 0019); stores `dim_store`, SCD Type 1, loaded by `usp_load_dim_store` (`301_dim_store`, ADR 0020); products `dim_product`, SCD Type 2, loaded by `usp_load_dim_product` (`302_dim_product`, ADR 0021); customers `dim_customer`, SCD Type 2 with inferred members for late-arriving customers and the walk-in member (key -1, ADR 0025), loaded by `usp_load_dim_customer` (`303_dim_customer`, ADR 0022); sales fact `fact_sales`, one row per order line, loaded by `usp_load_fact_sales` after the dimensions (`310_fact_sales`, ADR 0023); returns fact `fact_returns`, one row per return line, loaded by `usp_load_fact_returns` after `fact_sales` (`311_fact_returns`, ADR 0024); gold against silver: `audit.usp_reconcile_gold`, views `audit.v_gold_reconciliation`, `audit.v_sales_reconciliation_by_month` (`330_reconciliation`, ADR 0027); reporting views for Power BI `vw_sales`, `vw_returns`, `vw_date`, `vw_store`, `vw_product`, `vw_customer`, `vw_monthly_sales` and pipeline health `vw_pipeline_run`, `vw_rejected_rows`, `vw_dq_score`, `vw_file_arrival`, `vw_reconciliation`, `vw_gold_check` (`320_reporting_views`, ADR 0030; columns in `Docs/data_dictionary.md`) |
 
 Rules of thumb:
 
@@ -327,3 +327,26 @@ DECLARE @first int = (SELECT MIN(date_key) FROM gold.fact_returns);
 SELECT CAST((SELECT SUM(quantity) FROM gold.fact_returns) AS decimal(12,4))
        / (SELECT SUM(quantity) FROM gold.fact_sales WHERE date_key >= @first) AS return_rate;
 ```
+
+## Reporting views (Power BI)
+
+Power BI imports only the `gold.vw_*` views (`320_reporting_views.sql`, ADR 0030); their columns are in
+`Docs/data_dictionary.md`. The monthly sales query the report must match (7.2) and that the performance
+report times (6.1):
+
+```sql
+SELECT year_month, region, store_code, store_name, order_count, net_sales, average_order_value
+FROM gold.vw_monthly_sales
+ORDER BY year_month, region, store_code;
+```
+
+Pipeline health (question 7): last load, failed runs, rejected rows by rule, late files, latest scores.
+
+```sql
+SELECT MAX(finished_at) AS last_load FROM gold.vw_pipeline_run WHERE is_last_success = 1;
+SELECT as_of_date, status, rows_rejected, steps_failed FROM gold.vw_pipeline_run WHERE status = 'FAILED';
+SELECT rule_code, SUM(rows_found) AS rows FROM gold.vw_rejected_rows WHERE severity = 'REJECT' GROUP BY rule_code;
+SELECT source_name, file_name, landing_date, hours_late FROM gold.vw_file_arrival WHERE is_late = 1;
+SELECT source_name, score, is_below_threshold FROM gold.vw_dq_score WHERE is_latest = 1;
+```
+

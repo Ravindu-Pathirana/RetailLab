@@ -16,7 +16,9 @@ GOLD_SQL = "\n".join(p.read_text(encoding="utf-8") for p in sorted((REPO / "sql"
 
 
 def _sections() -> dict[str, str]:
-    parts = re.split(r"^## (gold\.\w+)\s*$", DICTIONARY.read_text(encoding="utf-8"), flags=re.M)
+    """The table sections: everything before "# Reporting views" (views: test_reporting_views.py)."""
+    tables = DICTIONARY.read_text(encoding="utf-8").split("\n# Reporting views", 1)[0]
+    parts = re.split(r"^## (gold\.\w+)\s*$", tables, flags=re.M)
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 
 

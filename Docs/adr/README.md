@@ -35,6 +35,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0027 | [Gold reconciliation: gold against silver per check per run, totals plus a line-by-line check](0027-gold-reconciliation.md) | Proposed |
 | 0028 | [End-to-end test of a whole day: the real CLI, then silver and gold, committed like a real run](0028-end-to-end-day-test.md) | Proposed |
 | 0029 | [One run does bronze, silver, gold and the checks; a failed step skips only what needs it](0029-pipeline-wiring.md) | Proposed |
+| 0030 | [Power BI reads thin gold.vw_* views, one per table, plus pipeline-health views](0030-reporting-views.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
