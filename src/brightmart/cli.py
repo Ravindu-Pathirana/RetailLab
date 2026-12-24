@@ -5,6 +5,7 @@ Examples:
     python -m brightmart run --as-of 2026-11-28                 # one business date: bronze, silver, gold
     python -m brightmart run --as-of 2026-11-28 --bronze-only   # stop after bronze (tests, timing)
     python -m brightmart run --as-of 2026-11-28 --source pos_sales
+    python -m brightmart run --as-of 2026-11-28 --catch-up      # earlier days in Landing first (Agent job)
     python -m brightmart run-all                                # every date in Landing, oldest first
     python -m brightmart run-all --until 2026-11-30 --dry-run   # which days and files it would take
     python -m brightmart check-counts                           # file rows = file_log = bronze, per file
@@ -61,6 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--as-of", type=_parse_date, required=True, help="Business (landing) date to process, YYYY-MM-DD"
     )
+    run.add_argument(
+        "--catch-up",
+        action="store_true",
+        help="First process every earlier date still waiting in Landing, oldest first (the daily job)",
+    )
 
     run_all = sub.add_parser(
         "run-all", parents=[common], help="Process every date waiting in Landing, oldest first (Day 0 first)"
@@ -89,9 +95,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "run":
             if args.dry_run:
-                _print_plan(pipeline.plan(settings, args.as_of, args.sources), settings, args.as_of)
+                dates = (
+                    pipeline.catch_up_dates(settings, args.as_of, args.sources)
+                    if args.catch_up
+                    else [args.as_of]
+                )
+                for as_of in dates:
+                    if args.catch_up:
+                        print(f"== {as_of}")
+                    _print_plan(pipeline.plan(settings, as_of, args.sources), settings, as_of)
                 return pipeline.EXIT_OK
-            code, days = pipeline.run(settings, args.as_of, args.sources, args.trigger, args.bronze_only)
+            code, days = pipeline.run(
+                settings, args.as_of, args.sources, args.trigger, args.bronze_only, args.catch_up
+            )
         elif args.command == "check-counts":
             return _check_counts(settings, args.as_of)
         elif args.command == "run-all":

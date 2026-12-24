@@ -209,6 +209,53 @@ def test_run_all_until_and_source(fake_db, env):
     assert processed == ["sales_20261127.csv"]
 
 
+def test_catch_up_runs_earlier_waiting_days_first_then_as_of(fake_db, env):
+    """The daily job (Task 36): the laptop was off on the 29th's morning: the 28th still waits in Landing."""
+    conn, processed, _ = fake_db
+    drop_file(env, "pos_sales", "20261128", "sales_20261128.csv")
+    drop_file(env, "returns", "20261127", "returns_20261127.json")
+    drop_file(env, "pos_sales", "20261130", "sales_20261130.csv")  # after as-of: not touched
+
+    code, days = pipeline.run(load_settings(), date(2026, 11, 29), trigger="AGENT", catch_up=True)
+
+    assert code == 0 and [d.as_of.day for d in days] == [27, 28, 29]
+    assert processed == ["returns_20261127.json", "sales_20261128.csv"]
+    assert conn.runs[3]["message"] == "No files in Landing for this date"  # as-of always gets its run row
+    assert {r["trigger"] for r in conn.runs.values()} == {"AGENT"}
+
+
+def test_catch_up_stops_at_a_failed_earlier_day(fake_db, env):
+    conn, processed, statuses = fake_db
+    drop_file(env, "pos_sales", "20261127", "sales_20261127.csv")
+    drop_file(env, "pos_sales", "20261128", "sales_20261128.csv")
+    statuses["sales_20261127.csv"] = "FAILED"
+
+    code, days = pipeline.run(load_settings(), date(2026, 11, 28), catch_up=True)
+
+    assert code == pipeline.EXIT_FAILED and [d.as_of.day for d in days] == [27]
+    assert processed == ["sales_20261127.csv"]  # the 28th waits until the 27th loads
+
+
+def test_without_catch_up_only_as_of_runs(fake_db, env):
+    _, processed, _ = fake_db
+    drop_file(env, "pos_sales", "20261127", "sales_20261127.csv")
+    drop_file(env, "pos_sales", "20261128", "sales_20261128.csv")
+
+    code, days = pipeline.run(load_settings(), date(2026, 11, 28))
+
+    assert code == 0 and [d.as_of.day for d in days] == [28] and processed == ["sales_20261128.csv"]
+
+
+def test_cli_catch_up_dry_run_lists_each_day_and_touches_nothing(env, capsys):
+    a = drop_file(env, "pos_sales", "20261127", "sales_20261127.csv", "x")
+
+    assert main(["run", "--as-of", "2026-11-28", "--catch-up", "--dry-run"]) == 0
+
+    out = capsys.readouterr().out
+    assert out.index("== 2026-11-27") < out.index("sales_20261127.csv") < out.index("== 2026-11-28")
+    assert a.exists()
+
+
 def test_cli_prints_the_run_and_returns_its_code(fake_db, env, capsys):
     drop_file(env, "pos_sales", "20261128", "sales_20261128.csv")
 

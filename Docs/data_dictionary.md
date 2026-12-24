@@ -424,6 +424,8 @@ views, with the brief's metric definitions.
 | `started_at` | Start time. |
 | `finished_at` | End time. |
 | `duration_s` | Seconds. |
+| `due_at` | When the report must be loaded: the day after `as_of_date` at 07:00 (brief 5.1; the job starts 06:15). |
+| `is_on_time` | 1 when the run SUCCEEDED and finished by `due_at`. Look at AGENT runs: a manual replay of old days is late by design. |
 | `files_received` | Files found in Landing for the date. |
 | `files_loaded` | Files loaded into bronze. |
 | `files_skipped_duplicate` | Files skipped: the same content was already loaded. |

@@ -20,6 +20,11 @@ and gold procedure by procedure use it.
 run_all replays the days oldest first (Day 0, then each daily drop) under one lock, and stops at
 the first FAILED day: later days hold deltas and corrections that must land after it, so a day is
 never loaded before an earlier one is complete.
+
+run(..., catch_up=True) is what the daily SQL Server Agent job uses (Task 36, ADR 0031): it first runs
+every EARLIER date still waiting in Landing, oldest first and stopping at the first FAILED day like
+run_all, then --as-of itself, which always gets a run row, files or not. A morning the laptop was off
+is then caught up by the next morning's job, in date order.
 """
 
 from __future__ import annotations
@@ -27,7 +32,7 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from brightmart import audit
 from brightmart.config import Settings
@@ -116,9 +121,19 @@ def run(
     sources: list[str] | None = None,
     trigger: str = "MANUAL",
     bronze_only: bool = False,
+    catch_up: bool = False,
 ) -> tuple[int, list[DayResult]]:
-    """Run one business date. Returns (exit code, [its DayResult])."""
-    return _locked(settings, [as_of], sources, trigger, bronze_only=bronze_only)
+    """Run one business date. Returns (exit code, [its DayResult]).
+
+    catch_up: first run each earlier date still waiting in Landing (oldest first, stop at the first
+    FAILED day), then as_of. The DayResults are in run order, as_of last.
+    """
+    return _locked(settings, [as_of], sources, trigger, bronze_only=bronze_only, catch_up=catch_up)
+
+
+def catch_up_dates(settings: Settings, as_of: date, sources: list[str] | None = None) -> list[date]:
+    """The dates run(..., catch_up=True) would process: earlier dates waiting in Landing, then as_of."""
+    return pending_dates(settings, sources, as_of - timedelta(days=1)) + [as_of]
 
 
 def run_all(
@@ -132,7 +147,9 @@ def run_all(
     return _locked(settings, None, sources, trigger, until, bronze_only)
 
 
-def _locked(settings, dates, sources, trigger, until=None, bronze_only=False) -> tuple[int, list[DayResult]]:
+def _locked(
+    settings, dates, sources, trigger, until=None, bronze_only=False, catch_up=False
+) -> tuple[int, list[DayResult]]:
     from brightmart.db import connect
 
     if trigger not in TRIGGERS:
@@ -145,13 +162,24 @@ def _locked(settings, dates, sources, trigger, until=None, bronze_only=False) ->
             try:
                 close_abandoned_runs(conn)
                 # Dates are read under the lock: a run that just finished may have emptied some days.
-                days = dates if dates is not None else pending_dates(settings, selected, until)
                 if dates is None:
+                    days = pending_dates(settings, selected, until)
                     log.info("Replaying %s day(s) from Landing: %s", len(days), ", ".join(map(str, days)))
+                elif catch_up:
+                    days = catch_up_dates(settings, dates[0], selected)
+                    if len(days) > 1:
+                        log.info(
+                            "Catching up %s earlier day(s) first: %s",
+                            len(days) - 1,
+                            ", ".join(map(str, days[:-1])),
+                        )
+                else:
+                    days = dates
+                stop_at_failure = dates is None or catch_up
                 results = []
                 for as_of in days:
                     results.append(run_day(conn, settings, as_of, selected, trigger, bronze_only))
-                    if not results[-1].ok and dates is None:
+                    if not results[-1].ok and stop_at_failure:
                         log.error("Stopping the replay at %s: later days must wait for it", as_of)
                         break
                 return (EXIT_OK if all(r.ok for r in results) else EXIT_FAILED), results

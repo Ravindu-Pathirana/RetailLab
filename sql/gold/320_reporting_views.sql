@@ -148,6 +148,8 @@ SELECT r.run_id,
        r.started_at,
        r.finished_at,
        r.duration_s,
+       due.due_at,
+       CAST(IIF(r.status = 'SUCCEEDED' AND r.finished_at <= due.due_at, 1, 0) AS bit)  AS is_on_time,
        r.files_received,
        r.files_loaded,
        r.files_skipped_duplicate,
@@ -170,7 +172,8 @@ LEFT JOIN (
                                                                              AS rows_warned
     FROM audit.dq_error
     GROUP BY run_id
-) AS e ON e.run_id = r.run_id;
+) AS e ON e.run_id = r.run_id
+CROSS APPLY (SELECT DATEADD(HOUR, 31, CAST(r.as_of_date AS datetime2(3))) AS due_at) AS due; -- D + 1, 07:00
 GO
 
 -- Rejected and warned rows per run, file and rule ("which files or rows were rejected", question 7). The rows
