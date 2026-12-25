@@ -43,6 +43,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0035 | [After a crash, the next run finds the unfinished dates and runs them again in order](0035-crash-recovery.md) | Proposed |
 | 0036 | [A file whose name date is not its folder date is rejected](0036-file-date-is-folder-date.md) | Proposed |
 | 0037 | [The expected-file calendar lives in the contracts and is copied to the database by every run](0037-expected-file-calendar.md) | Proposed |
+| 0038 | [The large-data generator builds a clean model, then adds the measured problems](0038-large-data-generator.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
