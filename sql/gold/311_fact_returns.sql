@@ -82,11 +82,14 @@ GO
 --   @rows_inserted  return lines new to the fact
 --   @rows_updated   return lines corrected in silver, or whose sale line was corrected, since they were copied
 --   @rows_read      silver return lines read: written since the last load, or their sale line was
+--   @month_key      yyyymm, for gold.usp_rebuild_month (Task 39, ADR 0034): read every silver return dated in
+--                   that month or of a sale line ordered in it instead, and leave the watermark alone.
 CREATE OR ALTER PROCEDURE gold.usp_load_fact_returns
     @run_id        int,
     @rows_inserted int = NULL OUTPUT,
     @rows_updated  int = NULL OUTPUT,
-    @rows_read     int = NULL OUTPUT
+    @rows_read     int = NULL OUTPUT,
+    @month_key     int = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -94,9 +97,12 @@ BEGIN
 
     IF @run_id IS NULL
         THROW 50111, N'gold.usp_load_fact_returns: @run_id is required.', 1;
+    DECLARE @first date = IIF(@month_key IS NULL, NULL, DATEFROMPARTS(@month_key / 100, @month_key % 100, 1));
+    DECLARE @next date = DATEADD(MONTH, 1, @first);
 
-    -- returns follow their sale lines: gold.fact_sales must have loaded this run first
-    IF audit.fn_watermark(N'gold.fact_sales') < @run_id
+    -- returns follow their sale lines: gold.fact_sales must have loaded this run first (a month rebuild loads
+    -- the month's sale lines just before)
+    IF @month_key IS NULL AND audit.fn_watermark(N'gold.fact_sales') < @run_id
         THROW 50113, N'gold.usp_load_fact_returns: load gold.fact_sales for this run first.', 1;
 
     -- the silver return lines written since the last load (watermark), or whose sale line was, with their sale
@@ -113,9 +119,16 @@ BEGIN
     LEFT JOIN gold.fact_returns AS f ON f.return_id = r.return_id
     LEFT JOIN gold.fact_sales AS s ON s.order_id = r.order_id AND s.line_number = r.line_number
     LEFT JOIN gold.dim_date AS dd ON dd.calendar_date = r.return_date
-    WHERE r.run_id > @mark
+    WHERE (@month_key IS NULL
+           AND (r.run_id > @mark
+                OR EXISTS (SELECT 1 FROM silver.sales_line AS sl
+                           WHERE sl.order_id = r.order_id AND sl.line_number = r.line_number
+                             AND sl.run_id > @mark)))
+       OR (r.return_date >= @first AND r.return_date < @next)
        OR EXISTS (SELECT 1 FROM silver.sales_line AS sl
-                  WHERE sl.order_id = r.order_id AND sl.line_number = r.line_number AND sl.run_id > @mark);
+                  WHERE sl.order_id = r.order_id AND sl.line_number = r.line_number
+                    AND sl.order_date >= @first AND sl.order_date < @next)
+    OPTION (RECOMPILE);
     SET @rows_read = @@ROWCOUNT;
 
     -- written: not in the fact yet, changed in silver, or their sale line changed in gold
@@ -165,8 +178,10 @@ BEGIN
     ORDER BY k.date_key;
     SET @rows_inserted = @@ROWCOUNT;
 
-    -- with the writes: a failed load leaves the mark where it was, so the next run reads these lines again
-    EXEC audit.usp_move_watermark N'gold.fact_returns', @run_id, @rows_read;
+    -- with the writes: a failed load leaves the mark where it was, so the next run reads these lines again;
+    -- a month rebuild leaves it alone
+    IF @month_key IS NULL
+        EXEC audit.usp_move_watermark N'gold.fact_returns', @run_id, @rows_read;
 
     COMMIT;
 END;

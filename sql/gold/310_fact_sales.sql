@@ -88,11 +88,14 @@ GO
 --   @rows_inserted  sale lines new to the fact
 --   @rows_updated   sale lines corrected in silver since they were copied (the new values replace the old)
 --   @rows_read      silver lines read: those written since the last load (new, corrected or sent again)
+--   @month_key      yyyymm, for gold.usp_rebuild_month (Task 39, ADR 0034): read every silver line ordered in
+--                   that month instead, and leave the watermark alone. NULL (the default) = the daily load.
 CREATE OR ALTER PROCEDURE gold.usp_load_fact_sales
     @run_id        int,
     @rows_inserted int = NULL OUTPUT,
     @rows_updated  int = NULL OUTPUT,
-    @rows_read     int = NULL OUTPUT
+    @rows_read     int = NULL OUTPUT,
+    @month_key     int = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -100,6 +103,8 @@ BEGIN
 
     IF @run_id IS NULL
         THROW 50101, N'gold.usp_load_fact_sales: @run_id is required.', 1;
+    DECLARE @first date = IIF(@month_key IS NULL, NULL, DATEFROMPARTS(@month_key / 100, @month_key % 100, 1));
+    DECLARE @next date = DATEADD(MONTH, 1, @first);
 
     -- the silver lines written since the last load (watermark), then only those not in the fact yet or changed
     -- since they were copied (a line sent again with the same values is read but not written)
@@ -112,7 +117,9 @@ BEGIN
     INTO #todo
     FROM silver.sales_line AS s
     LEFT JOIN gold.fact_sales AS f ON f.order_id = s.order_id AND f.line_number = s.line_number
-    WHERE s.run_id > @mark;
+    WHERE (@month_key IS NULL AND s.run_id > @mark)
+       OR (s.order_date >= @first AND s.order_date < @next)
+    OPTION (RECOMPILE);
     SET @rows_read = @@ROWCOUNT;
 
     DELETE #todo WHERE is_update = 1 AND fact_row_hash = row_hash;
@@ -178,8 +185,11 @@ BEGIN
     ORDER BY k.date_key;
     SET @rows_inserted = @@ROWCOUNT;
 
-    -- with the writes: a failed load leaves the mark where it was, so the next run reads these lines again
-    EXEC audit.usp_move_watermark N'gold.fact_sales', @run_id, @rows_read;
+    -- with the writes: a failed load leaves the mark where it was, so the next run reads these lines again.
+    -- A month rebuild leaves it alone: lines newer than the mark are read again by the next daily load (and
+    -- skipped there, their hash unchanged).
+    IF @month_key IS NULL
+        EXEC audit.usp_move_watermark N'gold.fact_sales', @run_id, @rows_read;
 
     COMMIT;
 END;

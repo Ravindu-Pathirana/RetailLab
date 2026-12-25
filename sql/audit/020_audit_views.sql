@@ -74,6 +74,7 @@ AS
 SELECT r.run_id,
        r.as_of_date,
        r.trigger_type,
+       r.run_type,
        r.status,
        r.started_at,
        r.finished_at,

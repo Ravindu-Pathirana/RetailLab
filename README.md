@@ -131,6 +131,27 @@ the reconciliation. The next run loads them first, in date order, so fixing the 
 is all it takes. [Docs/failure_containment.md](Docs/failure_containment.md) lists what each step needs,
 what happens for each kind of failure, and how to show it.
 
+### Reprocess a file, rebuild a month
+
+Both take the pipeline lock, are a run of their own (`run_type` REPROCESS / REBUILD in
+`gold.vw_pipeline_run`), and print the gold totals before and after (ADR 0034):
+
+```powershell
+python -m brightmart reprocess-file 7 --dry-run               # find the archived copy and check it
+python -m brightmart reprocess-file sales_20261128.csv        # by file_id or file name (audit.file_log)
+python -m brightmart rebuild-month 2026-11 --dry-run          # the month's gold totals
+python -m brightmart rebuild-month 2026-11
+```
+
+- `reprocess-file` loads a loaded file again from Archive, under the same file_id. Its bronze rows are
+  replaced, then it goes through silver (unchanged rows are duplicates), gold and the checks. Use it after
+  a reader or a rule was fixed, or when bronze rows were lost.
+- `rebuild-month` deletes the month's sale lines (order date) and returns (return date, plus the returns
+  of those sales) from the gold facts and loads them again from silver, then checks gold = silver. Use it
+  when gold may have drifted from silver.
+
+With silver unchanged the totals come back the same, and the run's message says "totals unchanged".
+
 ## Tests
 
 Two levels (requirement 8.3):

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -96,13 +96,16 @@ def check_columns(found: dict[str, list[str]], contract: Contract) -> FileCheck:
     return FileCheck(ok=True, extra_columns=extra)
 
 
-def validate_file(landed: LandedFile, contract: Contract) -> FileValidation:
+def validate_file(landed: LandedFile, contract: Contract, logged_name: str | None = None) -> FileValidation:
     """Run the file-level checks in order (name, read, columns) and stop at the first failure.
 
     The name is checked first so a stray file is never opened, and the columns last because they
     need the file read. On success the tables are returned, so the file is read only once.
+    logged_name: the name to check instead of the file's own, for an archived copy that may carry a
+    `__2` suffix (ADR 0006) when it is reprocessed (Task 39).
     """
-    name = check_file_name(landed, contract)
+    named = landed if logged_name is None else replace(landed, path=landed.path.with_name(logged_name))
+    name = check_file_name(named, contract)
     if not name.ok:
         return FileValidation(ok=False, failed_check="name", reason=f"Wrong file name: {name.reason}")
 

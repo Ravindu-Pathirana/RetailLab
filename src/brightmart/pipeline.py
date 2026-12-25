@@ -70,6 +70,7 @@ class DayResult:
     message: str = ""
     layers: LayerResult | None = None  # silver, gold and the checks; None with bronze_only
     alerts: list[Alert] = field(default_factory=list)  # raised after the run was recorded (Task 37)
+    run_type: str = "DAILY"  # DAILY, or REPROCESS / REBUILD (recovery.py, Task 39)
 
     @property
     def ok(self) -> bool:
