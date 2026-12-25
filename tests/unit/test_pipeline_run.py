@@ -45,10 +45,18 @@ class FakeCursor:
         elif flat.startswith("UPDATE audit.step_log"):
             status, rows, error, file_id, step_id = params
             self.conn.steps[step_id - 1].update(status=status, rows=rows, error=error, file_id=file_id)
+        elif "FROM audit.file_log AS f" in flat:  # pipeline.unfinished_dates (Task 40)
+            self.conn.unfinished_params = params
+            self.conn.unfinished_sql = flat
+            until = params[-1] if "landing_date <= ?" in flat else None
+            self._rows = [(d,) for d in self.conn.unfinished if until is None or d <= until]
         return self
 
     def fetchone(self):
         return self._row
+
+    def fetchall(self):
+        return self._rows
 
 
 class FakeConn:
@@ -56,6 +64,9 @@ class FakeConn:
         self.runs: dict[int, dict] = {}
         self.steps: list[dict] = []  # step_id = position + 1
         self.next_run = 0
+        self.unfinished: list[date] = []  # dates whose files left Landing but whose run never finished
+        self.unfinished_params = None
+        self.unfinished_sql = ""
 
     def cursor(self):
         return FakeCursor(self)
@@ -347,3 +358,57 @@ def test_a_day_with_no_files_still_records_its_discover_step(fake_db):
     conn, _, _ = fake_db
     pipeline.run(load_settings(), date(2026, 12, 25))
     assert [(s["step"], s["status"], s["rows"]) for s in conn.steps] == [("discover", "SUCCEEDED", 0)]
+
+
+# --- Task 40: a date whose files left Landing but whose run never finished (ADR 0035) ---
+
+
+def test_run_all_also_runs_a_date_left_unfinished_in_the_database(fake_db, env):
+    """The process was killed after Day 0's files reached bronze: Landing no longer shows Day 0."""
+    conn, processed, _ = fake_db
+    conn.unfinished = [date(2026, 11, 27)]
+    drop_file(env, "pos_sales", "20261128", "sales_20261128.csv")
+
+    code, days = pipeline.run_all(load_settings())
+
+    assert code == 0 and [d.as_of.day for d in days] == [27, 28]  # Day 0 first: its silver and gold
+    assert days[0].files == [] and processed == ["sales_20261128.csv"]
+    assert conn.unfinished_params == tuple(sorted(pipeline.select_sources(None)))
+
+
+def test_catch_up_runs_an_unfinished_earlier_date_but_not_a_later_one(fake_db, env):
+    conn, _, _ = fake_db
+    conn.unfinished = [date(2026, 11, 27), date(2026, 11, 30)]
+
+    code, days = pipeline.run(load_settings(), date(2026, 11, 29), trigger="AGENT", catch_up=True)
+
+    assert code == 0 and [d.as_of.day for d in days] == [27, 29]
+    assert conn.unfinished_params[-1] == date(2026, 11, 28)  # only dates before as-of
+
+
+def test_a_date_both_in_landing_and_unfinished_runs_once(fake_db, env):
+    conn, _, _ = fake_db
+    conn.unfinished = [date(2026, 11, 28)]
+    drop_file(env, "pos_sales", "20261128", "sales_20261128.csv")
+
+    code, days = pipeline.run_all(load_settings())
+
+    assert [d.as_of.day for d in days] == [28]
+
+
+def test_unfinished_means_no_succeeded_run_or_no_silver_load(fake_db, env):
+    conn, _, _ = fake_db
+
+    pipeline.run_all(load_settings())
+
+    assert "r.status = 'SUCCEEDED'" in conn.unfinished_sql and "audit.silver_load" in conn.unfinished_sql
+    assert "r.run_id >= f.run_id" in conn.unfinished_sql  # an older run of the date proves nothing
+
+
+def test_a_bronze_only_run_does_not_count_missing_silver_as_unfinished(fake_db, env):
+    """--bronze-only leaves silver out on purpose: rerunning it must not replay every loaded date."""
+    conn, _, _ = fake_db
+
+    pipeline.run_all(load_settings(), bronze_only=True)
+
+    assert "r.status = 'SUCCEEDED'" in conn.unfinished_sql and "audit.silver_load" not in conn.unfinished_sql

@@ -5,8 +5,8 @@ Examples:
     python -m brightmart run --as-of 2026-11-28                 # one business date: bronze, silver, gold
     python -m brightmart run --as-of 2026-11-28 --bronze-only   # stop after bronze (tests, timing)
     python -m brightmart run --as-of 2026-11-28 --source pos_sales
-    python -m brightmart run --as-of 2026-11-28 --catch-up      # earlier days in Landing first (Agent job)
-    python -m brightmart run-all                                # every date in Landing, oldest first
+    python -m brightmart run --as-of 2026-11-28 --catch-up      # earlier days still to do first (Agent job)
+    python -m brightmart run-all                                # every date still to do, oldest first
     python -m brightmart run-all --until 2026-11-30 --dry-run   # which days and files it would take
     python -m brightmart check-counts                           # file rows = file_log = bronze, per file
     python -m brightmart check-counts --as-of 2026-11-28
@@ -78,11 +78,14 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--catch-up",
         action="store_true",
-        help="First process every earlier date still waiting in Landing, oldest first (the daily job)",
+        help="First process every earlier date still to do (waiting in Landing or left unfinished by a "
+        "crash), oldest first (the daily job)",
     )
 
     run_all = sub.add_parser(
-        "run-all", parents=[common], help="Process every date waiting in Landing, oldest first (Day 0 first)"
+        "run-all",
+        parents=[common],
+        help="Process every date waiting in Landing or left unfinished by a crash, oldest first",
     )
     run_all.add_argument("--until", type=_parse_date, help="Stop after this date, YYYY-MM-DD")
 
