@@ -70,7 +70,7 @@ If `Activate.ps1` is blocked, run `Set-ExecutionPolicy -Scope CurrentUser Remote
 ## Running the pipeline
 
 ```powershell
-python -m brightmart run-all                           # every date in Landing, oldest first (Day 0 first)
+python -m brightmart run-all                           # every date still to do, oldest first (Day 0 first)
 python -m brightmart run-all --dry-run                 # which days and files it would take, change nothing
 python -m brightmart run-all --until 2026-11-30        # replay up to a date
 python -m brightmart run --as-of 2026-11-27            # one business date only (Day 0: initial load)
@@ -90,6 +90,32 @@ in Landing) or a check found a difference; a low DQ score only alerts. `run-all`
 failed day so that later days never land before it. Exit codes: 0 ok, 1 failed, 2 settings or
 arguments wrong, 3 another run is active. On the provided data, Day 0 takes about 30 s and each daily
 drop about 1 s.
+
+The days can also be replayed one command per date, as the daily job does each morning (brief 1.5):
+
+```powershell
+python -m brightmart run --as-of 2026-11-27     # Day 0: the 5 initial files
+python -m brightmart run --as-of 2026-11-28     # then each daily drop, in date order ... 2026-12-04
+python -m brightmart check-counts --as-of 2026-11-28   # that day's files = file_log = bronze
+```
+
+Each run takes only the files in its own date's folders. The later days' files stay in Landing. A file
+whose name date is not its folder date (`sales_20261129.csv` in the 28 Nov folder) is rejected with the
+reason, instead of being loaded a day early (ADR 0036). `tests/e2e/test_daily_replay.py` replays the
+real dataset this way and pins what each day loaded:
+
+| Date | Files | Rows read | Silver rejected / inserted / updated / duplicates | Gold sale lines | Gold returns |
+| --- | --- | --- | --- | --- | --- |
+| 2026-11-27 (Day 0) | 5 | 174,285 | 1,942 / 170,689 / 0 / 1,653 | 165,264 | 2,761 |
+| 2026-11-28 | 3 | 411 | 9 / 374 / 24 / 3 | 165,546 | 2,836 |
+| 2026-11-29 | 4 | 517 | 6 / 331 / 36 / 143 | 165,789 | 2,914 |
+| 2026-11-30 | 4 | 293 | 11 / 243 / 25 / 13 | 165,937 | 2,989 |
+| 2026-12-01 | 3 | 323 | 23 / 269 / 26 / 4 | 166,121 | 3,061 |
+| 2026-12-02 | 3 | 301 | 15 / 259 / 21 / 5 | 166,299 | 3,134 |
+| 2026-12-03 | 3 | 369 | 16 / 325 / 25 / 2 | 166,536 | 3,207 |
+| 2026-12-04 | 3 | 455 | 17 / 409 / 24 / 4 | 166,865 | 3,277 |
+
+Rows read includes the CRM header row (1 per day), which is not loaded to silver.
 
 ### Daily job (SQL Server Agent)
 
@@ -178,7 +204,8 @@ The end-to-end tests run the pipeline against `RetailDW_Test` and delete what th
 checks every layer, row by row (about 2 s). `tests/e2e/test_pipeline_layers.py` shows a failed step
 contained and recovered, and replays the whole real dataset with `run-all` (about 45 s) when it is
 present under `DATA_ROOT`; `tests/e2e/test_row_counts.py` replays the whole real dataset when
-it is present under `DATA_ROOT`. CI loads (collects) the end-to-end tests without running them, so
+it is present under `DATA_ROOT`; `tests/e2e/test_daily_replay.py` replays it one `run --as-of` per date
+(about 80 s). CI loads (collects) the end-to-end tests without running them, so
 a broken import in them still fails the check.
 
 ## Reset the data

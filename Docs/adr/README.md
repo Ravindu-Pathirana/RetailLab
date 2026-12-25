@@ -41,6 +41,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0033 | [A failure stops only what depends on it; the work left waits for the next run](0033-failure-containment.md) | Proposed |
 | 0034 | [Reprocess a file from its archived copy; rebuild a month of gold from silver](0034-reprocess-file-rebuild-month.md) | Proposed |
 | 0035 | [After a crash, the next run finds the unfinished dates and runs them again in order](0035-crash-recovery.md) | Proposed |
+| 0036 | [A file whose name date is not its folder date is rejected](0036-file-date-is-folder-date.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 

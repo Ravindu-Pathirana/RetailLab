@@ -2,7 +2,9 @@
 
 validate_file() runs the three file-level checks in order and stops at the first failure:
 
-  1. name     the file name matches the contract's file_pattern
+  1. name     the file name matches the contract's file_pattern, and the date in it is the folder date
+              (Task 41: a run picks up only its own day's files, even when one was dropped in the wrong
+              day's folder)
   2. read     the file can be read as the contract's format (readers.read_raw)
   3. columns  every table/sheet in the contract is there with its required columns
 
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -70,9 +73,26 @@ class FileValidation:
         return "; ".join(f"{table}: {', '.join(cols)}" for table, cols in self.extra_columns.items())
 
 
+NAME_DATE = re.compile(r"(?<!\d)\d{8}(?!\d)")
+
+
 def check_file_name(landed: LandedFile, contract: Contract) -> FileCheck:
-    if not contract.matches(landed.path.name):
+    """The name matches the contract, and its date is the folder (business) date.
+
+    The date of a file is the LAST yyyymmdd in its name: sales_20261128.csv, and the end of the period of
+    a history file, sales_history_20231129_20261127.csv. A file in another day's folder would be loaded
+    as that day's data (silver's "latest landing date wins" and gold's valid_from both go by the folder),
+    so it is rejected, not loaded under the wrong date.
+    """
+    name = landed.path.name
+    if not contract.matches(name):
         return FileCheck(ok=False, reason=f"File name does not match {contract.file_pattern.pattern}")
+    dates = NAME_DATE.findall(Path(name).stem)
+    folder = f"{landed.landing_date:%Y%m%d}"
+    if dates and dates[-1] != folder:
+        return FileCheck(
+            ok=False, reason=f"the date in the name ({dates[-1]}) is not the folder date ({folder})"
+        )
     return FileCheck(ok=True)
 
 
