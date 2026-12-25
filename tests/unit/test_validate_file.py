@@ -94,6 +94,47 @@ def test_failing_file_names_the_check_and_the_reason(data_root, source, name, co
     assert check.reason.startswith(reason)
 
 
+# --- Task 41: a run picks up only its own day's files: the date in the name is the folder date ---
+
+
+@pytest.mark.parametrize(
+    "source, name",
+    [
+        ("pos_sales", "sales_20261129.csv"),  # tomorrow's sales in today's folder
+        ("returns", "returns_20261127.json"),  # yesterday's
+        ("pos_sales", "sales_history_20231129_20261127.csv"),  # a history file ends on its own date
+        ("crm_customers", "customers_20251128.json"),  # a year off
+    ],
+)
+def test_a_file_in_another_days_folder_is_rejected_by_its_name(data_root, source, name):
+    check = validate_file(_landed(data_root, source, name, "never read"), CONTRACTS[source])
+    assert not check.ok and check.failed_check == "name"
+    found = name.rsplit("_", 1)[-1].split(".")[0]
+    assert (
+        check.reason == f"Wrong file name: the date in the name ({found}) is not the folder date (20261128)"
+    )
+
+
+@pytest.mark.parametrize(
+    "source, name",
+    [("pos_sales", "sales_history_20231129_20261128.csv"), ("returns", "returns_history_20261128.json")],
+)
+def test_a_history_file_is_dated_by_the_end_of_its_period(data_root, source, name):
+    content = SALES_HEADER + "\n" if source == "pos_sales" else RETURNS_OK
+    assert validate_file(_landed(data_root, source, name, content), CONTRACTS[source]).ok
+
+
+def test_dry_run_shows_a_misfiled_file_rejected_and_the_day_carries_on(env, capsys):
+    drop_file(env, "pos_sales", "20261128", "sales_20261129.csv", SALES_HEADER + "\n")
+    drop_file(env, "returns", "20261128", "returns_20261128.json", RETURNS_OK)
+
+    assert main(["run", "--as-of", "2026-11-28", "--dry-run"]) == 0
+
+    out = capsys.readouterr().out
+    assert "sales_20261129.csv" in out and "the date in the name (20261129) is not the folder date" in out
+    assert "returns_20261128.json" in out
+
+
 def test_reject_moves_the_file_to_rejected_with_a_reason_note(data_root):
     landed = _landed(
         data_root, "pos_sales", "sales_20261128.csv", SALES_HEADER.replace(",quantity", "") + "\n"
