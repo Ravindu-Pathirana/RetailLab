@@ -152,6 +152,17 @@ python -m brightmart rebuild-month 2026-11
 
 With silver unchanged the totals come back the same, and the run's message says "totals unchanged".
 
+### After a crash
+
+If the process is killed or SQL Server stops mid-run, run `run-all` again (or let the next morning's
+Agent job run): nothing else is needed (brief 2.3, ADR 0035). The open transaction was rolled back and
+the lock went with the session. The next run closes the crashed run as FAILED "Abandoned". It also runs
+again, before any later date, every date that is not finished: a date with a loaded file but no successful
+run since, or a file that never reached silver, even when its files are already in Archive. So each day's
+silver and gold still load on their own day. `tests/e2e/test_crash_recovery.py` crashes a run at 6
+points (`python -m tests.crash <point> <cli args>`) and checks that one `run-all` gives the same warehouse
+as a run that did not crash.
+
 ## Tests
 
 Two levels (requirement 8.3):

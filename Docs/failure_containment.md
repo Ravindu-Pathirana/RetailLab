@@ -44,7 +44,7 @@ Two more rules:
 | The files waiting for silver cannot be listed | `gold dim_date`, the checks | every silver load and the gold steps that need silver | FAILED (step `silver plan`) | loads everything waiting |
 | An alert cannot be sent | everything | nothing | unchanged; alert_log FAILED | — |
 | A day fails in `run-all` / `--catch-up` | the days before it | the days after it (their deltas must land after it) | FAILED | starts again at that day |
-| The process is killed, SQL Server stops | nothing more | everything after that point | closed as FAILED by the next run | loads what was left (files LOADED in bronze wait for silver) |
+| The process is killed, SQL Server stops | nothing more (the open transaction is rolled back, the lock released) | everything after that point | closed as FAILED "Abandoned" by the next run | runs that date again before any later date, even with its files already in Archive, then goes on (ADR 0035) |
 
 Rows that wait are counted in `audit.reconciliation.rows_waiting` (`gold.vw_reconciliation`), not as
 unexplained, and they are not scored until a run checks them.

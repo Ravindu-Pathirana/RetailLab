@@ -1,4 +1,4 @@
-"""Orchestrates runs: one business date (run), or every date waiting in Landing in order (run_all).
+"""Orchestrates runs: one business date (run), or every date still to do, in order (run_all).
 
 Every run holds the pipeline lock (lock.py, Task 13): a second run started meanwhile exits at once
 with EXIT_ALREADY_RUNNING and changes nothing.
@@ -26,6 +26,13 @@ run(..., catch_up=True) is what the daily SQL Server Agent job uses (Task 36, AD
 every EARLIER date still waiting in Landing, oldest first and stopping at the first FAILED day like
 run_all, then --as-of itself, which always gets a run row, files or not. A morning the laptop was off
 is then caught up by the next morning's job, in date order.
+
+"Still to do" (dates_to_run, Task 40, ADR 0035) = a date with files waiting in Landing OR an
+unfinished date: a LOADED file whose date has no SUCCEEDED DAILY run, or that silver never loaded.
+That is a run killed after its files were archived (process killed, SQL Server gone): the next
+run-all / catch-up runs that date again before any later date, so its silver and gold are loaded
+on their own day (one gold load over two days would collapse SCD2 history). --dry-run still lists
+only the Landing dates (it does not connect).
 """
 
 from __future__ import annotations
@@ -113,10 +120,52 @@ def plan(settings: Settings, as_of: date, sources: list[str] | None = None) -> l
 def pending_dates(
     settings: Settings, sources: list[str] | None = None, until: date | None = None
 ) -> list[date]:
-    """The business dates run_all would process, oldest first."""
+    """The business dates with files waiting in Landing, oldest first (no database needed: --dry-run)."""
     return [
         d for d in landing_dates(settings.landing, select_sources(sources)) if until is None or d <= until
     ]
+
+
+def unfinished_dates(
+    conn, sources: list[str], until: date | None = None, bronze_only: bool = False
+) -> list[date]:
+    """Business dates whose work is not finished although their files left Landing (Task 40, ADR 0035).
+
+    A date with a LOADED file that is still waiting for silver, or with no SUCCEEDED daily run since the
+    file was loaded (the file's own run or a later one; an older run of the date proves nothing): the
+    process was killed or SQL Server stopped after its files reached bronze (its run was closed as
+    abandoned), or a silver/gold/check step failed. Its files are in Archive, so Landing alone does not show
+    it; it must be run again before any later date, or the next date's run would load both days' changes
+    in one gold load and lose the earlier day's SCD2 version.
+
+    bronze_only: a --bronze-only run leaves silver out on purpose, so only the run's status counts.
+    """
+    if not sources:
+        return []
+    marks = ", ".join("?" * len(sources))
+    silver = "OR NOT EXISTS (SELECT 1 FROM audit.silver_load AS l WHERE l.file_id = f.file_id)"
+    no_silver = "" if bronze_only else "\n                     " + silver
+    sql = f"""SELECT DISTINCT f.landing_date
+              FROM audit.file_log AS f
+              WHERE f.status = 'LOADED' AND f.source_name IN ({marks})
+                AND (NOT EXISTS (SELECT 1 FROM audit.etl_run AS r
+                                 WHERE r.as_of_date = f.landing_date AND r.status = 'SUCCEEDED'
+                                   AND r.run_type = 'DAILY' AND r.run_id >= f.run_id){no_silver})"""
+    params: list = list(sources)
+    if until is not None:
+        sql += " AND f.landing_date <= ?"
+        params.append(until)
+    rows = conn.cursor().execute(sql + " ORDER BY f.landing_date", *params).fetchall()
+    conn.commit()
+    return [r[0] for r in rows]
+
+
+def dates_to_run(
+    conn, settings: Settings, sources: list[str], until: date | None = None, bronze_only: bool = False
+) -> list[date]:
+    """What run-all and --catch-up run, oldest first: dates waiting in Landing or unfinished in the DB."""
+    unfinished = unfinished_dates(conn, sources, until, bronze_only)
+    return sorted(set(pending_dates(settings, sources, until)) | set(unfinished))
 
 
 def run(
@@ -129,14 +178,14 @@ def run(
 ) -> tuple[int, list[DayResult]]:
     """Run one business date. Returns (exit code, [its DayResult]).
 
-    catch_up: first run each earlier date still waiting in Landing (oldest first, stop at the first
-    FAILED day), then as_of. The DayResults are in run order, as_of last.
+    catch_up: first run each earlier date still to do (waiting in Landing or unfinished, oldest
+    first, stop at the first FAILED day), then as_of. The DayResults are in run order, as_of last.
     """
     return _locked(settings, [as_of], sources, trigger, bronze_only=bronze_only, catch_up=catch_up)
 
 
 def catch_up_dates(settings: Settings, as_of: date, sources: list[str] | None = None) -> list[date]:
-    """The dates run(..., catch_up=True) would process: earlier dates waiting in Landing, then as_of."""
+    """For --dry-run: earlier dates waiting in Landing, then as_of (unfinished dates need the database)."""
     return pending_dates(settings, sources, as_of - timedelta(days=1)) + [as_of]
 
 
@@ -147,7 +196,7 @@ def run_all(
     until: date | None = None,
     bronze_only: bool = False,
 ) -> tuple[int, list[DayResult]]:
-    """Run every date waiting in Landing, oldest first, stopping at the first failed day."""
+    """Run every date still to do (dates_to_run), oldest first, stopping at the first failed day."""
     return _locked(settings, None, sources, trigger, until, bronze_only)
 
 
@@ -166,11 +215,15 @@ def _locked(
             try:
                 close_abandoned_runs(conn)
                 # Dates are read under the lock: a run that just finished may have emptied some days.
+                # Also the dates whose files left Landing but whose run never finished (Task 40).
                 if dates is None:
-                    days = pending_dates(settings, selected, until)
-                    log.info("Replaying %s day(s) from Landing: %s", len(days), ", ".join(map(str, days)))
+                    days = dates_to_run(conn, settings, selected, until, bronze_only)
+                    log.info("Replaying %s day(s): %s", len(days), ", ".join(map(str, days)))
                 elif catch_up:
-                    days = catch_up_dates(settings, dates[0], selected)
+                    earlier = dates_to_run(
+                        conn, settings, selected, dates[0] - timedelta(days=1), bronze_only
+                    )
+                    days = earlier + [dates[0]]
                     if len(days) > 1:
                         log.info(
                             "Catching up %s earlier day(s) first: %s",
