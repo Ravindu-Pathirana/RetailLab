@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import yaml
@@ -28,21 +29,67 @@ class Contract:
     bronze_tables: dict[str, str] = field(default_factory=dict)  # table/sheet name -> bronze.<table>
     # table -> {nested object column: [its fields]}; flattened in bronze as <object>_<field>
     nested_columns: dict[str, dict[str, list[str]]] = field(default_factory=dict)
-    # daily: a file is expected for every business date, a missing one alerts; on_change: a snapshot that
-    # only comes when something changed, expected until the first one is loaded (Task 37, ADR 0032)
+    # The expected-file calendar (Task 37 ADR 0032, Task 69 ADR 0037):
+    #   daily      a file for every business date; a missing one alerts
+    #   weekly     a file on the listed weekdays only (weekdays: ISO numbers, Mon = 1)
+    #   on_change  a snapshot that only comes when something changed: expected until the first one is loaded
     arrival: str = "daily"
+    weekdays: tuple[int, ...] = ()
+    # when a file of business date D is due, in minutes after D 00:00 ("D+1 07:00" = 1,860)
+    due_minutes: int = 1860
 
     def matches(self, file_name: str) -> bool:
         return self.file_pattern.fullmatch(file_name) is not None
 
+    def scheduled_on(self, day: date) -> bool:
+        """A file is due for this business date by the calendar (on_change files never are)."""
+        return self.arrival == "daily" or (self.arrival == "weekly" and day.isoweekday() in self.weekdays)
 
-ARRIVALS = ("daily", "on_change")
+    def due_at(self, day: date) -> datetime:
+        """When the file of business date `day` must have been processed."""
+        return datetime.combine(day, datetime.min.time()) + timedelta(minutes=self.due_minutes)
+
+
+ARRIVALS = ("daily", "weekly", "on_change")
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")  # ISO order: Mon = 1
+DUE = re.compile(r"D\+(\d) ([01]\d|2[0-3]):([0-5]\d)")  # "D+1 07:00": the day after D, at 07:00
+
+
+def parse_due(text: str) -> int:
+    """'D+1 07:00' -> minutes after the business date's midnight (1,860)."""
+    found = DUE.fullmatch(str(text))
+    if not found:
+        raise ValueError(f"due must look like 'D+1 07:00', got {text!r}")
+    days, hours, minutes = (int(g) for g in found.groups())
+    return days * 1440 + hours * 60 + minutes
+
+
+def _calendar(raw: dict, name: str) -> tuple[str, tuple[int, ...], int]:
+    """(arrival, weekdays, due_minutes) from a contract, checked: every contract must state its calendar."""
+    arrival = raw.get("arrival")
+    if arrival not in ARRIVALS:
+        raise ValueError(f"{name}: arrival must be one of {ARRIVALS}, got {arrival!r}")
+    days = raw.get("weekdays")
+    if arrival == "weekly":
+        if not days or any(d not in WEEKDAYS for d in days):
+            raise ValueError(f"{name}: arrival weekly needs weekdays, a list of {WEEKDAYS}, got {days!r}")
+        weekdays = tuple(sorted({WEEKDAYS.index(d) + 1 for d in days}))
+    elif days is not None:
+        raise ValueError(f"{name}: weekdays is only for arrival weekly")
+    else:
+        weekdays = ()
+    if "due" not in raw:
+        raise ValueError(f"{name}: due is missing (when a file is due, e.g. 'D+1 07:00')")
+    try:
+        due = parse_due(raw["due"])
+    except ValueError as exc:
+        raise ValueError(f"{name}: {exc}") from None
+    return arrival, weekdays, due
 
 
 def load_contract(path: Path) -> Contract:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if raw.get("arrival") not in ARRIVALS:
-        raise ValueError(f"{path.name}: arrival must be one of {ARRIVALS}, got {raw.get('arrival')!r}")
+    arrival, weekdays, due = _calendar(raw, path.name)
     return Contract(
         source=raw["source"],
         file_pattern=re.compile(raw["file_pattern"]),
@@ -52,7 +99,9 @@ def load_contract(path: Path) -> Contract:
         options=raw.get("options", {}),
         bronze_tables=raw.get("bronze_tables", {}),
         nested_columns=raw.get("nested_columns", {}),
-        arrival=raw["arrival"],
+        arrival=arrival,
+        weekdays=weekdays,
+        due_minutes=due,
     )
 
 

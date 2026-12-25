@@ -480,9 +480,9 @@ views, with the brief's metric definitions.
 
 ### gold.vw_file_arrival
 
-- **Grain:** one row per file that arrived. A file of landing date D is due at 07:00 on D + 1 (the 06:15 job
-  must have loaded it by then); processed later = late. Files that never arrived come with the expected-file
-  calendar (Task 69).
+- **Grain:** one row per file that arrived. A file is due when its source's calendar says (`due` in the
+  contract, copied to `audit.expected_file`; 07:00 on D + 1 for every source today: the 06:15 job must have
+  loaded it by then); processed later = late. Files that never arrived are in `gold.vw_expected_file`.
 
 | Column | Meaning |
 | --- | --- |
@@ -496,10 +496,34 @@ views, with the brief's metric definitions.
 | `reject_reason` | Why it was rejected or failed. |
 | `duplicate_of_file_id` | The file it repeats, if skipped. |
 | `has_schema_drift` | 1 when it had columns the contract does not know. |
-| `due_at` | Landing date + 1 day, 07:00. |
+| `due_at` | When it was due: landing date + the source's `due` (D + 1, 07:00). |
 | `processed_at` | When the run finished with it. |
 | `is_late` | 1 when processed after `due_at`. |
 | `hours_late` | Hours after `due_at` (0 when on time). |
+
+### gold.vw_expected_file
+
+- **Grain:** one row per business date and source whose file was expected that day by the expected-file
+  calendar, or that sent a file anyway (Task 69, ADR 0037). Expected: `daily` sources every date, `weekly`
+  ones on their weekdays, `on_change` ones (stores, products) until their first file is loaded. Dates run
+  from the first landing date to the newest daily run. Example: pos_sales on 2026-11-28 with one file loaded.
+
+| Column | Meaning |
+| --- | --- |
+| `date_key` | Business date as yyyymmdd (joins `gold.vw_date`). |
+| `business_date` | Business date (the Landing folder date). |
+| `source_name` | Source. |
+| `arrival` | daily, weekly or on_change (from the contract). |
+| `weekdays` | ISO weekdays for weekly sources, e.g. 1,4 = Monday and Thursday; empty otherwise. |
+| `is_scheduled` | 1 when the calendar expected a file that day; 0 for an on_change file that came anyway. |
+| `due_at` | When the file was due: business date + the source's `due` (D + 1, 07:00). |
+| `files_arrived` | Files of any status for the source and date. |
+| `files_loaded` | Of those, files LOADED. |
+| `loaded_at` | When the first of them was loaded. |
+| `status` | ON_TIME, LATE, NOT_LOADED (arrived but rejected, failed or only a re-sent copy), MISSING (no file, past due) or NOT_DUE (no file yet, not due yet). |
+| `is_missing` | 1 when MISSING. |
+| `is_late` | 1 when LATE. |
+| `hours_late` | Hours after `due_at`: until loaded when LATE, until now when MISSING; 0 otherwise. |
 
 ### gold.vw_reconciliation
 

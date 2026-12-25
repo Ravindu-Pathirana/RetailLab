@@ -20,6 +20,7 @@
 --   gold.vw_rejected_rows     rejected / warned rows per run, file and rule
 --   gold.vw_dq_score          data-quality score per source per run
 --   gold.vw_file_arrival      one row per file: processed when, late or on time, rejected why
+--   gold.vw_expected_file     one row per business date and expected source: on time, late, missing
 --   gold.vw_reconciliation    received = rejected + duplicates + new + updates, per source per run
 --   gold.vw_gold_check        gold against silver, per check per run
 --
@@ -217,11 +218,12 @@ SELECT run_id,
 FROM audit.v_dq_score;
 GO
 
--- One row per file that arrived. A file of landing date D is due when the report must be ready: the job
--- runs at 06:15 on D + 1 and the tables are loaded by 07:00 (brief 5.1). A file processed after that
+-- One row per file that arrived. A file of landing date D is due at the time its source's calendar says
+-- (audit.expected_file.due_minutes, from the contract's `due`, Task 69; 'D+1 07:00' for every source today:
+-- the job runs at 06:15 on D + 1 and the tables are loaded by 07:00, brief 5.1). A file processed after that
 -- (it arrived late, or the scheduled run failed and it was picked up later) is late. A replay of old days
--- shows every file late: that is when they were processed. Files that never arrived are not here: they need
--- the expected-file calendar (Task 69).
+-- shows every file late: that is when they were processed. Files that never arrived are not here: see
+-- gold.vw_expected_file.
 CREATE OR ALTER VIEW gold.vw_file_arrival
 AS
 SELECT f.file_id,
@@ -240,7 +242,90 @@ SELECT f.file_id,
        IIF(ISNULL(f.finished_at, f.started_at) > due.due_at,
            DATEDIFF(MINUTE, due.due_at, ISNULL(f.finished_at, f.started_at)) / 60.0, 0) AS hours_late
 FROM audit.file_log AS f
-CROSS APPLY (SELECT DATEADD(HOUR, 31, CAST(f.landing_date AS datetime2(3))) AS due_at) AS due; -- D + 1, 07:00
+LEFT JOIN audit.expected_file AS e ON e.source_name = f.source_name
+CROSS APPLY (SELECT DATEADD(MINUTE, e.due_minutes, CAST(f.landing_date AS datetime2(3))) AS due_at) AS due;
+GO
+
+-- The expected-file calendar against what arrived (Task 69, requirements 5.3 and 7.4, ADR 0037): one row per
+-- business date and source whose file was expected that day, or that sent a file anyway. Expected =
+-- audit.expected_file (copied from config/contracts by every run): daily sources every date, weekly ones on
+-- their weekdays, on_change ones (stores, products) only until their first file is LOADED. The dates run
+-- from the first landing date to the newest daily run's as-of date.
+--   status  ON_TIME     a file was LOADED by its due time
+--           LATE        a file was LOADED, but after its due time (hours_late)
+--           NOT_LOADED  file(s) arrived, but none loaded: rejected, failed, or only a re-sent copy
+--           MISSING     no file, and the due time has passed (hours_late = hours since due, so far)
+--           NOT_DUE     no file yet, and it is not due yet
+-- A day with MISSING here is the day the FILE_MISSING alert was raised for (same calendar). A file that
+-- arrives late is loaded by a later run: the row then turns LATE.
+CREATE OR ALTER VIEW gold.vw_expected_file
+AS
+WITH span AS (
+    SELECT (SELECT MIN(landing_date) FROM audit.file_log) AS first_date,
+           (SELECT MAX(as_of_date) FROM audit.etl_run WHERE run_type = 'DAILY') AS last_date
+),
+arrived AS (
+    SELECT source_name,
+           landing_date,
+           COUNT(*)                                                           AS files_arrived,
+           SUM(IIF(status = 'LOADED', 1, 0))                                  AS files_loaded,
+           MIN(IIF(status = 'LOADED', ISNULL(finished_at, started_at), NULL)) AS loaded_at
+    FROM audit.file_log
+    GROUP BY source_name, landing_date
+),
+first_loaded AS (
+    SELECT source_name, MIN(landing_date) AS first_loaded_date
+    FROM audit.file_log
+    WHERE status = 'LOADED'
+    GROUP BY source_name
+),
+grid AS (
+    SELECT d.date_key,
+           d.calendar_date,
+           e.source_name,
+           e.arrival,
+           e.weekdays,
+           DATEADD(MINUTE, e.due_minutes, CAST(d.calendar_date AS datetime2(3))) AS due_at,
+           CASE
+               WHEN e.arrival = 'daily' THEN 1
+               WHEN e.arrival = 'weekly' AND CHARINDEX(CAST(d.day_of_week AS char(1)), e.weekdays) > 0 THEN 1
+               WHEN e.arrival = 'on_change'
+                    AND (fl.first_loaded_date IS NULL OR fl.first_loaded_date >= d.calendar_date) THEN 1
+               ELSE 0
+           END AS is_scheduled
+    FROM span
+    JOIN gold.dim_date AS d ON d.calendar_date BETWEEN span.first_date AND span.last_date
+    CROSS JOIN audit.expected_file AS e
+    LEFT JOIN first_loaded AS fl ON fl.source_name = e.source_name
+)
+SELECT g.date_key,
+       g.calendar_date                                                AS business_date,
+       g.source_name,
+       g.arrival,
+       g.weekdays,
+       CAST(g.is_scheduled AS bit)                                    AS is_scheduled,
+       g.due_at,
+       ISNULL(a.files_arrived, 0)                                     AS files_arrived,
+       ISNULL(a.files_loaded, 0)                                      AS files_loaded,
+       a.loaded_at,
+       s.status,
+       CAST(IIF(s.status = 'MISSING', 1, 0) AS bit)                   AS is_missing,
+       CAST(IIF(s.status = 'LATE', 1, 0) AS bit)                      AS is_late,
+       CASE s.status
+           WHEN 'LATE' THEN DATEDIFF(MINUTE, g.due_at, a.loaded_at) / 60.0
+           WHEN 'MISSING' THEN DATEDIFF(MINUTE, g.due_at, SYSDATETIME()) / 60.0
+           ELSE 0
+       END                                                            AS hours_late
+FROM grid AS g
+LEFT JOIN arrived AS a ON a.source_name = g.source_name AND a.landing_date = g.calendar_date
+CROSS APPLY (
+    SELECT CASE
+               WHEN a.files_arrived IS NULL THEN IIF(SYSDATETIME() < g.due_at, 'NOT_DUE', 'MISSING')
+               WHEN a.files_loaded > 0 THEN IIF(a.loaded_at <= g.due_at, 'ON_TIME', 'LATE')
+               ELSE 'NOT_LOADED'
+           END AS status
+) AS s
+WHERE g.is_scheduled = 1 OR a.files_arrived IS NOT NULL;
 GO
 
 -- Reconciliation per source per run (requirement 3.3): received = rejected + duplicates removed + new +

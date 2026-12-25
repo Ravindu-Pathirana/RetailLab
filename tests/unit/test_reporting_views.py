@@ -50,6 +50,7 @@ def test_the_views_the_report_needs_are_there():
         "gold.vw_rejected_rows",
         "gold.vw_dq_score",
         "gold.vw_file_arrival",
+        "gold.vw_expected_file",  # Task 69
     }
 
 
