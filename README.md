@@ -139,13 +139,33 @@ After each run the pipeline mails `ALERT_TO` (ADR 0032), one e-mail per kind of 
 | Alert | When | What the mail says |
 | --- | --- | --- |
 | `RUN_FAILED` | the run is FAILED (a file failed to load, a step failed, a check found a difference) | failed files and steps with their errors |
-| `FILE_MISSING` | a source with `arrival: daily` in its contract sent no file for the date, or an `arrival: on_change` source (stores, products) was never loaded | the source, the folder and the file name expected |
+| `FILE_MISSING` | the expected-file calendar (below) expected a file for the date and none came | the source, the folder and the file name expected |
 | `DQ_SCORE_LOW` | a source scored below `DQ_SCORE_ALERT_THRESHOLD` (0.95) | score, counts and the rules that rejected most rows |
 | `RUN_NOT_STARTED` | the run could not start (e.g. SQL Server stopped) | the error |
 
 Every alert except `RUN_NOT_STARTED` is in `audit.alert_log` with status SENT, FAILED (the mail server did
 not take it) or NOT_SENT (`ALERT_TO` empty). On the laptop the mails go to smtp4dev
 (`SMTP_HOST=localhost`, `SMTP_PORT=25`; web page at http://localhost:5000).
+
+### Expected files (the calendar)
+
+Each contract in `config\contracts\` says when its file is expected and by when (ADR 0037):
+
+```yaml
+arrival: daily          # daily = every business date; weekly = only on `weekdays`; on_change = see below
+# weekdays: [Mon, Thu]  # weekly only
+due: D+1 07:00          # a file of business date D must be loaded by 07:00 the next day
+```
+
+Sales, returns and customers are `daily`. Stores and products are `on_change`: they send a full snapshot
+only when something changed, so they are expected only until the first one is loaded. Every run copies
+the calendar into `audit.expected_file`, so the missing-file alert and the report use the same calendar.
+`gold.vw_expected_file` has one row per business date and expected source, with status ON_TIME, LATE,
+NOT_LOADED (it came, but was rejected or failed), MISSING (past due, no file) or NOT_DUE (not due yet).
+An `on_change` file that comes after the first one (stores on 30 Nov, products on 29 Nov) also gets a
+row, with `is_scheduled` 0: filter on `is_scheduled = 1` to count only what the calendar expected.
+A missing file that arrives later is loaded by the next run, and the row turns LATE. To change the
+calendar, edit the contract: nothing in SQL or Python changes.
 
 ### When something fails
 

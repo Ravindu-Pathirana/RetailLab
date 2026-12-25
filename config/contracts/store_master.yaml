@@ -3,6 +3,7 @@ source: store_master
 file_pattern: 'stores_\d{8}\.csv'
 format: csv
 arrival: on_change         # a full snapshot only when something changed (Day 0, then rarely): alert only if never received (ADR 0032)
+due: D+1 07:00             # processed by the 06:15 job, the report loaded by 07:00 (brief 5.1); later = late file
 required_columns:
   stores: [store_code, store_name, city, state, region, open_date]
 business_key:

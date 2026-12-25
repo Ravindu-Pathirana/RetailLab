@@ -7,7 +7,8 @@ per kind of problem:
 
   RUN_FAILED     the run is FAILED: a file failed to load, a step failed, a check found a difference, or the
                  run broke. The mail lists the failed files and steps with their errors.
-  FILE_MISSING   a source with `arrival: daily` in its contract has no file for the date (in this run or an
+  FILE_MISSING   a source the expected-file calendar (contract `arrival`, Task 69 ADR 0037) schedules for the
+                 date (`daily`, or `weekly` on one of its weekdays) has no file for it (in this run or an
                  earlier run of the same date, whatever its status), or a source with `arrival: on_change`
                  (stores, products: a snapshot only when something changed) has never been loaded.
   DQ_SCORE_LOW   a source scored below DQ_SCORE_ALERT_THRESHOLD (audit.dq_score). The mail shows the
@@ -107,15 +108,19 @@ def deliver(settings: Settings, alert: Alert) -> Alert:
 
 
 def missing_sources(
-    contracts: dict[str, Contract], sources: Iterable[str], arrived: set[str], ever_loaded: set[str]
+    contracts: dict[str, Contract],
+    sources: Iterable[str],
+    arrived: set[str],
+    ever_loaded: set[str],
+    as_of: date,
 ) -> list[str]:
-    """Sources whose expected file is missing: daily ones with no file for the date (arrived), on_change ones
-    never loaded up to the date (ever_loaded)."""
+    """Sources whose expected file is missing: scheduled for as_of by the calendar (daily, weekly on its
+    weekdays) with no file for the date (arrived), or on_change ones never loaded up to the date."""
     missing = []
     for source in sources:
-        arrival = contracts[source].arrival
-        if (arrival == "daily" and source not in arrived) or (
-            arrival == "on_change" and source not in ever_loaded
+        contract = contracts[source]
+        if (contract.scheduled_on(as_of) and source not in arrived) or (
+            contract.arrival == "on_change" and source not in ever_loaded
         ):
             missing.append(source)
     return missing
@@ -181,11 +186,10 @@ def _missing_body(day: DayResult, missing: list[str], contracts: dict[str, Contr
     folder = f"{day.as_of:%Y}\\{day.as_of:%m}\\{day.as_of:%d}"
     for source in missing:
         contract = contracts[source]
-        expected = (
-            f"a file every day in {settings.landing}\\{source}\\{folder}"
-            if contract.arrival == "daily"
-            else "a first full snapshot (none was ever loaded)"
-        )
+        expected = {
+            "daily": f"a file every day in {settings.landing}\\{source}\\{folder}",
+            "weekly": f"a file on {day.as_of:%A}s in {settings.landing}\\{source}\\{folder}",
+        }.get(contract.arrival, "a first full snapshot (none was ever loaded)")
         lines.append(f"  - {source}: {expected}, name like {contract.file_pattern.pattern}")
     lines += [
         "",
@@ -310,7 +314,7 @@ def raise_alerts(
             # a file the run found but could not even read (held open by another program) has no file_log
             # row: it arrived, and the RUN_FAILED alert names it (Task 38)
             arrived |= {f.source for f in day.files}
-            missing = missing_sources(contracts, sources, arrived, ever_loaded)
+            missing = missing_sources(contracts, sources, arrived, ever_loaded, day.as_of)
             scores = low_scores(conn, day.run_id)
             conn.commit()
     except Exception:

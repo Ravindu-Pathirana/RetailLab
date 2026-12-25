@@ -42,7 +42,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from brightmart import audit
+from brightmart import audit, expected_files
 from brightmart.alerts import Alert, raise_alerts
 from brightmart.config import Settings
 from brightmart.contracts import load_contracts
@@ -214,6 +214,8 @@ def _locked(
             conn = connect(settings)
             try:
                 close_abandoned_runs(conn)
+                # the expected-file calendar from config, for the health views (Task 69, ADR 0037)
+                expected_files.sync(conn, load_contracts())
                 # Dates are read under the lock: a run that just finished may have emptied some days.
                 # Also the dates whose files left Landing but whose run never finished (Task 40).
                 if dates is None:

@@ -6,6 +6,7 @@ and audit.alert_log are tested against SQL Server in tests/e2e/test_alerts.py.
 from __future__ import annotations
 
 import socket
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from tests.fake_smtp import smtp  # noqa: F401 (a fixture)
 
 CONTRACTS = load_contracts()
 ALL = sorted(CONTRACTS)
+DAY0 = date(2026, 11, 27)
 
 
 def _day(status="SUCCEEDED", **kwargs) -> DayResult:
@@ -53,24 +55,31 @@ def test_daily_and_on_change_sources():
 def test_a_contract_without_a_valid_arrival_is_refused(tmp_path: Path):
     text = (Path(__file__).resolve().parents[2] / "config" / "contracts" / "returns.yaml").read_text()
     bad = tmp_path / "returns.yaml"
-    bad.write_text(text.replace("arrival: daily", "arrival: weekly"))
+    bad.write_text(text.replace("arrival: daily", "arrival: nightly"))
     with pytest.raises(ValueError, match="arrival must be one of"):
         load_contract(bad)
 
 
 def test_a_daily_source_without_a_file_for_the_date_is_missing():
     arrived = {"crm_customers", "pos_sales"}  # no returns file today
-    assert missing_sources(CONTRACTS, ALL, arrived, ever_loaded=set(ALL)) == ["returns"]
+    assert missing_sources(CONTRACTS, ALL, arrived, set(ALL), DAY0) == ["returns"]
 
 
 def test_an_on_change_source_is_missing_only_until_its_first_file_is_loaded():
     daily = {"crm_customers", "pos_sales", "returns"}
-    assert missing_sources(CONTRACTS, ALL, daily, ever_loaded=set(ALL)) == []  # no stores today: fine
-    assert missing_sources(CONTRACTS, ALL, daily, ever_loaded=daily) == ["erp_products", "store_master"]
+    assert missing_sources(CONTRACTS, ALL, daily, set(ALL), DAY0) == []  # no stores today: fine
+    assert missing_sources(CONTRACTS, ALL, daily, daily, DAY0) == ["erp_products", "store_master"]
+
+
+def test_a_weekly_source_is_missing_only_on_its_weekdays():
+    """Task 69: the calendar can say Mondays only (2026-11-30 is a Monday)."""
+    weekly = {"returns": replace(CONTRACTS["returns"], arrival="weekly", weekdays=(1,))}
+    assert missing_sources(weekly, ["returns"], set(), {"returns"}, date(2026, 11, 30)) == ["returns"]
+    assert missing_sources(weekly, ["returns"], set(), {"returns"}, date(2026, 12, 1)) == []
 
 
 def test_only_the_sources_of_the_run_are_checked():
-    assert missing_sources(CONTRACTS, ["pos_sales"], arrived=set(), ever_loaded=set()) == ["pos_sales"]
+    assert missing_sources(CONTRACTS, ["pos_sales"], set(), set(), DAY0) == ["pos_sales"]
 
 
 # --- what each alert says -------------------------------------------------------------------------------

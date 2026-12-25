@@ -11,6 +11,8 @@
 --   audit.silver_load     the silver load's counts per run, file and bronze table
 --   audit.reconciliation  received = rejected + duplicates + new + updates, per source per run
 --   audit.gold_reconciliation  gold against silver per check per run: net sales equal to the cent
+--   audit.alert_log       one row per alert e-mail a run raised
+--   audit.expected_file   the expected-file calendar per source, copied from config/contracts by every run
 -- Every script must be re-runnable: guarded CREATEs only.
 
 IF OBJECT_ID(N'audit.etl_run') IS NULL
@@ -406,4 +408,27 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_audit_alert_log_run')
 CREATE INDEX IX_audit_alert_log_run ON audit.alert_log (run_id);
+GO
+
+-- The expected-file calendar (Task 69, brief 5.3 and 7.4, ADR 0037): which source's file is due on which
+-- business date, and by when. The definition lives in config/contracts/<source>.yaml (arrival, weekdays,
+-- due); every pipeline run copies it here first (brightmart.expected_files.sync), so SQL and Power BI use the
+-- same calendar as the missing-file alert. Do not edit this table by hand: the next run overwrites it.
+--   arrival      daily = every business date; weekly = on the weekdays listed; on_change = a snapshot that
+--                only comes when something changed, expected until the first one is loaded
+--   weekdays     ISO weekdays for weekly, e.g. '1,4' = Monday and Thursday (Mon = 1, as gold.dim_date)
+--   due_minutes  a file of business date D is due at D 00:00 + due_minutes ('D+1 07:00' = 1,860)
+IF OBJECT_ID(N'audit.expected_file') IS NULL
+CREATE TABLE audit.expected_file (
+    source_name  varchar(50)   NOT NULL CONSTRAINT PK_audit_expected_file PRIMARY KEY,
+    arrival      varchar(10)   NOT NULL
+        CONSTRAINT CK_audit_expected_file_arrival CHECK (arrival IN ('daily', 'weekly', 'on_change')),
+    weekdays     varchar(13)   NULL,
+    due_minutes  int           NOT NULL
+        CONSTRAINT CK_audit_expected_file_due CHECK (due_minutes BETWEEN 0 AND 14399),
+    changed_at   datetime2(3)  NOT NULL CONSTRAINT DF_audit_expected_file_changed DEFAULT SYSDATETIME(),
+    CONSTRAINT CK_audit_expected_file_weekdays CHECK (
+        (arrival = 'weekly' AND weekdays IS NOT NULL AND weekdays NOT LIKE '%[^1-7,]%')
+        OR (arrival <> 'weekly' AND weekdays IS NULL))
+);
 GO
