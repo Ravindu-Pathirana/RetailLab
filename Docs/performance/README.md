@@ -2,8 +2,8 @@
 
 Benchmark results of `scripts\benchmark.py` (requirement 6.1, ADR 0039), 0.5 million sales lines, seed 42.
 Each `.md` is the script's report and each `.json` holds every number, with the laptop's CPU, memory and
-disk. What each change did and why is in ADR 0040; the comparison before and after tuning is the performance
-report (Task 45).
+disk. What each change did and why is in ADR 0040; the comparison before and after tuning is the
+[performance report](../performance_report.md), whose tables `scripts\perf_report.py` builds from these files.
 
 | File | What |
 | --- | --- |
