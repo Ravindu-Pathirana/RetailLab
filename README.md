@@ -253,6 +253,21 @@ It empties `Landing`, `Archive` and `Rejected` under `DATA_ROOT`, copies `Landin
 (rebuild that with `build_database.ps1`). This is the only script that deletes data files; the pipeline
 itself only moves them.
 
+## Large dataset (0.5 million sales lines)
+
+For the performance work, `scripts\generate_large_dataset.py` writes a large copy of the provided data
+(brief "Dataset", ADR 0038). It has the same 28 files, names, columns, folder layout and calendar, and the
+same kinds of data-quality problems at the rates measured on the provided data (`DQ_RATES` in the script):
+
+```powershell
+python scripts\generate_large_dataset.py --out C:\RetailLab\data_large --sales-lines 500000 --seed 42
+$env:DATA_ROOT = "C:\RetailLab\data_large"; python -m brightmart run-all   # load it like the real data
+```
+
+`--sales-lines` sets the history file's size; stores, products, customers, daily files and returns are
+scaled with it. The same `--sales-lines` and `--seed` always give byte-identical files. It refuses to
+write into a `Landing` folder that already has files. Generating 0.5 million lines takes about 20 s.
+
 ## Configuration
 
 All settings come from environment variables, loaded from `.env` (see `.env.example`).
