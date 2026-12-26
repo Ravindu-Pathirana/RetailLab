@@ -7,6 +7,7 @@ duplicate_of_file_id, a crash between commit and move) is in tests/e2e/test_bron
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 import types
 from datetime import date
@@ -31,11 +32,13 @@ class FakeCursor:
     def __init__(self, conn):
         self.conn = conn
         self.connection = conn
-        self.fast_executemany = False
         self._result = None
 
     def execute(self, sql, *params):
         flat = " ".join(sql.split())
+        if "OPENJSON" in flat:  # one bronze batch
+            self.conn.log.append(("insert", len(json.loads(params[-1]))))
+            return self
         self.conn.log.append((flat, params))
         if "status = 'LOADED'" in flat and flat.startswith("SELECT"):
             self._result = self.conn.loaded.get(params[0])
@@ -51,12 +54,6 @@ class FakeCursor:
 
     def fetchall(self):
         return self._result
-
-    def setinputsizes(self, sizes):
-        pass
-
-    def executemany(self, sql, rows):
-        self.conn.log.append(("executemany", len(rows)))
 
     def close(self):
         pass
@@ -109,7 +106,7 @@ def test_a_renamed_copy_of_a_loaded_file_is_skipped_and_archived(data_root):
     assert outcome.status == "SKIPPED_DUPLICATE" and outcome.duplicate_of.file_id == 7
     assert outcome.moved_to == data_root / "Archive" / "returns" / "2026" / "11" / "29" / landed.path.name
     assert outcome.moved_to.exists() and not landed.path.exists()
-    assert conn.statements("executemany") == [] and conn.statements("UPDATE") == []  # nothing loaded
+    assert conn.statements("insert") == [] and conn.statements("UPDATE") == []  # nothing loaded
     (insert,) = conn.statements("INSERT audit.file_log")
     assert "'SKIPPED_DUPLICATE'" in insert[0] and insert[1][-1] == 7  # duplicate_of_file_id
     assert conn.log[-1][0] == "commit"  # the audit row is committed before the move

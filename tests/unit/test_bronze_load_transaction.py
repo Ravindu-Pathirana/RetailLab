@@ -7,8 +7,10 @@ tests/e2e/test_bronze_load.py, run locally with `pytest -m e2e`.
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import date
 
+import pandas as pd
 import pytest
 
 from brightmart.contracts import load_contracts
@@ -30,10 +32,14 @@ RETURNS = (
 class FakeCursor:
     def __init__(self, conn):
         self.conn = conn
-        self.fast_executemany = False
         self._result = None
 
     def execute(self, sql, *params):
+        if "OPENJSON" in sql:  # one bronze batch: run_id, file_id, the rows as a JSON array
+            self.conn.log.append(("insert", len(json.loads(params[-1]))))
+            if self.conn.fail_on_insert:
+                raise RuntimeError("connection lost")
+            return self
         self.conn.log.append(("execute", " ".join(sql.split())[:40]))
         if "OUTPUT inserted.file_id" in sql:
             self.conn.next_id += 1
@@ -47,14 +53,6 @@ class FakeCursor:
 
     def fetchall(self):
         return self._result
-
-    def setinputsizes(self, sizes):
-        pass
-
-    def executemany(self, sql, rows):
-        self.conn.log.append(("executemany", len(rows)))
-        if self.conn.fail_on_insert:
-            raise RuntimeError("connection lost")
 
     def close(self):
         pass
@@ -104,7 +102,7 @@ def test_success_commits_once_after_the_rows_and_the_loaded_status(returns_file)
     steps = [entry[0] if entry[0] != "execute" else entry[1].split()[0] for entry in conn.log]
     # INSERT file_log (STARTED) ... bulk insert ... UPDATE to LOADED ... then the only commit
     assert steps[0] == "INSERT" and steps.count("commit") == 1 and steps[-1] == "commit"
-    assert steps.index("executemany") < steps.index("UPDATE") < steps.index("commit")
+    assert steps.index("insert") < steps.index("UPDATE") < steps.index("commit")
     assert "rollback" not in steps
 
 
@@ -130,7 +128,7 @@ def test_a_value_too_long_fails_with_a_clear_reason(returns_file, monkeypatch):
 
     with pytest.raises(BronzeLoadError, match=r"bronze\.returns\.reason: 201 characters at source row 2"):
         load_to_bronze(conn, landed, CONTRACTS["returns"], validation, run_id=7)
-    assert ("executemany", 2) not in conn.log  # stopped before inserting anything
+    assert ("insert", 2) not in conn.log  # stopped before inserting anything
 
 
 def test_a_file_that_failed_validation_is_never_loaded(data_root):
@@ -147,10 +145,43 @@ def test_batches_bound_memory(returns_file, monkeypatch):
     monkeypatch.setattr(bronze_loader, "BATCH_ROWS", 1)
     conn = FakeConn()
     load_to_bronze(conn, landed, CONTRACTS["returns"], validation, run_id=7)
-    assert [e for e in conn.log if e[0] == "executemany"] == [("executemany", 1), ("executemany", 1)]
+    assert [e for e in conn.log if e[0] == "insert"] == [("insert", 1), ("insert", 1)]
 
 
 def test_file_hash_is_sha256_of_the_bytes(tmp_path):
     path = tmp_path / "f.csv"
     path.write_bytes(b"a,b\n1,2\n")
     assert file_sha256(path) == hashlib.sha256(b"a,b\n1,2\n").hexdigest()
+
+
+def test_a_batch_is_one_insert_from_openjson_with_every_column_typed_as_bronze():
+    sql = bronze_loader._openjson_insert(
+        "bronze.returns",
+        ["source_row_num", "return_id", "extra_columns"],
+        {"return_id": 200, "extra_columns": -1},
+    )
+    assert sql == (
+        "INSERT bronze.returns (run_id, file_id, source_row_num, return_id, extra_columns) "
+        "SELECT ?, ?, j.[source_row_num], j.[return_id], j.[extra_columns] FROM OPENJSON(?) WITH "
+        "([source_row_num] int '$[0]', [return_id] nvarchar(200) '$[1]', "
+        "[extra_columns] nvarchar(max) '$[2]') AS j"
+    )
+
+
+def test_the_rows_travel_exactly_as_delivered(returns_file):
+    # '' stays '', None becomes JSON null (NULL), spaces, quotes, newlines and non-ASCII are kept
+    landed, validation = returns_file
+    conn = FakeConn()
+    sent = []
+    cursor = conn.cursor()
+    original = cursor.execute
+
+    def capture(sql, *params):
+        if "OPENJSON" in sql:
+            sent.append(json.loads(params[-1]))
+        return original(sql, *params)
+
+    cursor.execute = capture
+    df = pd.DataFrame({"source_row_num": [1, 2], "return_id": [" R1 ", ""], "reason": ['say "hi"\nok', None]})
+    bronze_loader._bulk_insert(cursor, "bronze.returns", df, 7, 3)
+    assert sent == [[[1, " R1 ", 'say "hi"\nok'], [2, "", None]]]

@@ -63,6 +63,12 @@ def _read_csv(path: Path, contract: Contract) -> dict[str, pd.DataFrame]:
             if duplicates:
                 raise UnreadableFileError(f"Duplicate column names: {duplicates}")
             rows = []
+            # One str object per distinct value, shared by every cell that holds it (Task 44, ADR 0040): the
+            # 0.5M-line history file repeats a few thousand values (stores, SKUs, dates, prices, payment
+            # methods) in 5 million cells. Read 180 MB smaller (331 -> 152 MB), 0.3 s slower; the laptop
+            # has under 1 GB free while SQL Server loads, and a paging Python process stalled the load.
+            # Strings cannot change, so sharing them changes no value.
+            seen: dict[str, str] = {}
             for fields in reader:
                 if not fields:  # a blank line
                     continue
@@ -71,7 +77,7 @@ def _read_csv(path: Path, contract: Contract) -> dict[str, pd.DataFrame]:
                         f"Malformed CSV: line {reader.line_num} has {len(fields)} fields, "
                         f"the header has {len(header)}"
                     )
-                rows.append(fields)
+                rows.append([seen.setdefault(v, v) for v in fields])
     except UnicodeDecodeError as e:
         raise UnreadableFileError(f"Not valid {encoding} text: {e.reason} at byte {e.start}") from e
     except csv.Error as e:  # e.g. an unclosed quote

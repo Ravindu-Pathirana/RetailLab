@@ -288,7 +288,18 @@ laptop's CPU, memory and disk, SQL Server's memory cap, the per-phase split of e
 only if the **worst** repetition meets it. It never touches `RetailDW` or `RetailDW_Test` (it refuses those
 names, because it drops its own database at the end; `--keep-database` keeps it to look at plans). Alert
 e-mails are off during the benchmark. The baseline before tuning is in
-[Docs/performance/baseline.md](Docs/performance/baseline.md).
+[Docs/performance/baseline.md](Docs/performance/baseline.md), the result after tuning (ADR 0040) in
+[Docs/performance/tuned.md](Docs/performance/tuned.md):
+
+| 0.5M sales lines | Target | Before (median / worst) | After (median / worst) |
+| --- | ---: | ---: | ---: |
+| History load (Day 0 run) | < 10 min | 77.7 s / 81.7 s (384.2 s in an earlier run) | 57.8 s / 209.4 s |
+| Daily run (slowest of 7) | < 2 min | 1.93 s / 2.00 s | 2.54 s / 2.76 s |
+| Monthly sales query, warm | < 2 s | 0.15 s / 0.17 s | 0.19 s / 0.22 s |
+
+The history load is faster in its bronze (23.8 -> 15.8 s) and silver (43.9 -> 29.0 s) steps; the worst
+runs on both sides are the laptop (memory, disk), see ADR 0040. The benchmark also records the page faults
+of its own Python process during the history load, to tell a paging client from a waiting server.
 
 ## Configuration
 

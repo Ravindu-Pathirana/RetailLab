@@ -1,0 +1,1846 @@
+{
+  "label": "tuned, before the reader memory change (steps 1-3)",
+  "started_at": "2026-12-26T13:02:45",
+  "commit": "b190b6a+changes",
+  "sales_lines": 500000,
+  "seed": 42,
+  "database": "RetailDW_Perf",
+  "machine": {
+    "python": "3.12.10",
+    "machine": "AMD64",
+    "cpu": "Intel(R) Core(TM) i5-10500H CPU @ 2.50GHz",
+    "cores": 6,
+    "logical_processors": 12,
+    "memory_gb": 7.8,
+    "os": "Microsoft Windows 11 Pro for Workstations",
+    "disks": [
+      {
+        "name": "OM3PDP3-AD NVMe KDI 256GB",
+        "media": "SSD",
+        "bus": "NVMe",
+        "size_gb": 256
+      }
+    ]
+  },
+  "sql_server": {
+    "version": "17.0.1165.4",
+    "edition": "Standard Developer Edition (64-bit)",
+    "cpu_count": 12,
+    "server_memory_mb": 7967,
+    "max_server_memory_mb": 3072,
+    "maxdop": 12
+  },
+  "repetitions": [
+    {
+      "build_seconds": 4.7,
+      "history_load_seconds": 53.67,
+      "daily_run_seconds": [
+        2.44,
+        1.83,
+        1.35,
+        1.3,
+        1.21,
+        1.26,
+        1.41
+      ],
+      "days": [
+        {
+          "as_of": "2026-11-27",
+          "run_id": 1,
+          "seconds": 53.67,
+          "phases": {
+            "discover": 0.01,
+            "bronze": 15.11,
+            "silver": 27.03,
+            "gold": 10.52,
+            "check": 0.73
+          },
+          "slowest_steps": [
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 489546,
+              "seconds": 23.28
+            },
+            {
+              "step": "bronze",
+              "source": "pos_sales",
+              "rows": 500064,
+              "seconds": 13.83
+            },
+            {
+              "step": "gold fact_sales",
+              "source": null,
+              "rows": 489546,
+              "seconds": 8.16
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-28",
+          "run_id": 2,
+          "seconds": 2.44,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.12,
+            "silver": 0.98,
+            "gold": 0.73,
+            "check": 0.48
+          },
+          "slowest_steps": [
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 841,
+              "seconds": 0.51
+            },
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.39
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 124,
+              "seconds": 0.31
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-29",
+          "run_id": 3,
+          "seconds": 1.83,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.18,
+            "silver": 0.58,
+            "gold": 0.49,
+            "check": 0.48
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.39
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 232,
+              "seconds": 0.22
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 95,
+              "seconds": 0.17
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-30",
+          "run_id": 4,
+          "seconds": 1.35,
+          "phases": {
+            "discover": 0.02,
+            "bronze": 0.12,
+            "silver": 0.32,
+            "gold": 0.41,
+            "check": 0.39
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.32
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 222,
+              "seconds": 0.19
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 130,
+              "seconds": 0.16
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-01",
+          "run_id": 5,
+          "seconds": 1.3,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.09,
+            "silver": 0.36,
+            "gold": 0.41,
+            "check": 0.39
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.31
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 213,
+              "seconds": 0.19
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 113,
+              "seconds": 0.17
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-02",
+          "run_id": 6,
+          "seconds": 1.21,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.08,
+            "silver": 0.33,
+            "gold": 0.36,
+            "check": 0.39
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.32
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 104,
+              "seconds": 0.17
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 223,
+              "seconds": 0.16
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-03",
+          "run_id": 7,
+          "seconds": 1.26,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.08,
+            "silver": 0.36,
+            "gold": 0.37,
+            "check": 0.38
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.31
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 121,
+              "seconds": 0.17
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 219,
+              "seconds": 0.16
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-04",
+          "run_id": 8,
+          "seconds": 1.41,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.09,
+            "silver": 0.48,
+            "gold": 0.39,
+            "check": 0.39
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.32
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 102,
+              "seconds": 0.25
+            },
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 974,
+              "seconds": 0.17
+            }
+          ]
+        }
+      ],
+      "history_slowest_steps": [
+        {
+          "step": "silver pos_sales",
+          "source": "pos_sales",
+          "rows": 489546,
+          "seconds": 23.28
+        },
+        {
+          "step": "bronze",
+          "source": "pos_sales",
+          "rows": 500064,
+          "seconds": 13.83
+        },
+        {
+          "step": "gold fact_sales",
+          "source": null,
+          "rows": 489546,
+          "seconds": 8.16
+        },
+        {
+          "step": "silver returns",
+          "source": "returns",
+          "rows": 8156,
+          "seconds": 1.89
+        },
+        {
+          "step": "gold dim_customer",
+          "source": null,
+          "rows": 7404,
+          "seconds": 1.44
+        }
+      ],
+      "history_top_waits": [
+        {
+          "wait_type": "CXPACKET",
+          "seconds": 299.2
+        },
+        {
+          "wait_type": "CXCONSUMER",
+          "seconds": 103.7
+        },
+        {
+          "wait_type": "LATCH_EX",
+          "seconds": 10.2
+        },
+        {
+          "wait_type": "CXSYNC_PORT",
+          "seconds": 9.0
+        },
+        {
+          "wait_type": "SOS_SCHEDULER_YIELD",
+          "seconds": 3.2
+        }
+      ],
+      "memory_at_start": {
+        "sql_committed_mb": 1684,
+        "sql_target_mb": 1684,
+        "os_available_mb": 836
+      },
+      "monthly_query": {
+        "rows": 1370,
+        "warmup_seconds": 0.216,
+        "runs_seconds": [
+          0.157,
+          0.158,
+          0.158,
+          0.154,
+          0.16,
+          0.159,
+          0.157,
+          0.157,
+          0.155,
+          0.158
+        ],
+        "median_seconds": 0.158,
+        "max_seconds": 0.16
+      },
+      "totals": {
+        "fact_sales_rows": 494327,
+        "fact_sales_net_sales": "13252963.95",
+        "fact_returns_rows": 9688,
+        "stores": 37,
+        "months": 38,
+        "silver_sales_lines": 494327,
+        "silver_net_sales": "13252963.95",
+        "database_size_mb": 2048
+      }
+    },
+    {
+      "build_seconds": 5.4,
+      "history_load_seconds": 1713.98,
+      "daily_run_seconds": [
+        2.54,
+        1.94,
+        1.52,
+        1.47,
+        1.45,
+        1.47,
+        1.52
+      ],
+      "days": [
+        {
+          "as_of": "2026-11-27",
+          "run_id": 1,
+          "seconds": 1713.98,
+          "phases": {
+            "discover": 0.01,
+            "bronze": 1680.0,
+            "silver": 23.27,
+            "gold": 9.6,
+            "check": 0.87
+          },
+          "slowest_steps": [
+            {
+              "step": "bronze",
+              "source": "pos_sales",
+              "rows": 500064,
+              "seconds": 1679.3
+            },
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 489546,
+              "seconds": 19.69
+            },
+            {
+              "step": "gold fact_sales",
+              "source": null,
+              "rows": 489546,
+              "seconds": 7.4
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-28",
+          "run_id": 2,
+          "seconds": 2.54,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.14,
+            "silver": 0.95,
+            "gold": 0.77,
+            "check": 0.53
+          },
+          "slowest_steps": [
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 841,
+              "seconds": 0.49
+            },
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.37
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 124,
+              "seconds": 0.31
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-29",
+          "run_id": 3,
+          "seconds": 1.94,
+          "phases": {
+            "discover": 0.01,
+            "bronze": 0.24,
+            "silver": 0.62,
+            "gold": 0.5,
+            "check": 0.51
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.38
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 232,
+              "seconds": 0.21
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 95,
+              "seconds": 0.19
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-30",
+          "run_id": 4,
+          "seconds": 1.52,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.11,
+            "silver": 0.38,
+            "gold": 0.46,
+            "check": 0.5
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.37
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 222,
+              "seconds": 0.22
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 130,
+              "seconds": 0.18
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-01",
+          "run_id": 5,
+          "seconds": 1.47,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.1,
+            "silver": 0.38,
+            "gold": 0.46,
+            "check": 0.47
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.38
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 213,
+              "seconds": 0.22
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 113,
+              "seconds": 0.2
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-02",
+          "run_id": 6,
+          "seconds": 1.45,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.1,
+            "silver": 0.36,
+            "gold": 0.42,
+            "check": 0.49
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.4
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 104,
+              "seconds": 0.19
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 223,
+              "seconds": 0.18
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-03",
+          "run_id": 7,
+          "seconds": 1.47,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.11,
+            "silver": 0.39,
+            "gold": 0.44,
+            "check": 0.45
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.36
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 121,
+              "seconds": 0.19
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 219,
+              "seconds": 0.18
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-04",
+          "run_id": 8,
+          "seconds": 1.52,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.11,
+            "silver": 0.41,
+            "gold": 0.44,
+            "check": 0.45
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.37
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 102,
+              "seconds": 0.19
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 210,
+              "seconds": 0.18
+            }
+          ]
+        }
+      ],
+      "history_slowest_steps": [
+        {
+          "step": "bronze",
+          "source": "pos_sales",
+          "rows": 500064,
+          "seconds": 1679.3
+        },
+        {
+          "step": "silver pos_sales",
+          "source": "pos_sales",
+          "rows": 489546,
+          "seconds": 19.69
+        },
+        {
+          "step": "gold fact_sales",
+          "source": null,
+          "rows": 489546,
+          "seconds": 7.4
+        },
+        {
+          "step": "silver returns",
+          "source": "returns",
+          "rows": 8156,
+          "seconds": 1.81
+        },
+        {
+          "step": "gold dim_customer",
+          "source": null,
+          "rows": 7404,
+          "seconds": 1.33
+        }
+      ],
+      "history_top_waits": [
+        {
+          "wait_type": "CXPACKET",
+          "seconds": 259.3
+        },
+        {
+          "wait_type": "CXCONSUMER",
+          "seconds": 91.4
+        },
+        {
+          "wait_type": "LATCH_EX",
+          "seconds": 10.8
+        },
+        {
+          "wait_type": "CXSYNC_PORT",
+          "seconds": 8.7
+        },
+        {
+          "wait_type": "SOS_SCHEDULER_YIELD",
+          "seconds": 3.8
+        }
+      ],
+      "memory_at_start": {
+        "sql_committed_mb": 1550,
+        "sql_target_mb": 1550,
+        "os_available_mb": 703
+      },
+      "monthly_query": {
+        "rows": 1370,
+        "warmup_seconds": 0.241,
+        "runs_seconds": [
+          0.174,
+          0.178,
+          0.175,
+          0.175,
+          0.181,
+          0.174,
+          0.18,
+          0.182,
+          0.181,
+          0.186
+        ],
+        "median_seconds": 0.179,
+        "max_seconds": 0.186
+      },
+      "totals": {
+        "fact_sales_rows": 494327,
+        "fact_sales_net_sales": "13252963.95",
+        "fact_returns_rows": 9688,
+        "stores": 37,
+        "months": 38,
+        "silver_sales_lines": 494327,
+        "silver_net_sales": "13252963.95",
+        "database_size_mb": 2048
+      }
+    },
+    {
+      "build_seconds": 5.4,
+      "history_load_seconds": 58.18,
+      "daily_run_seconds": [
+        2.38,
+        1.83,
+        1.48,
+        1.49,
+        1.43,
+        1.46,
+        1.51
+      ],
+      "days": [
+        {
+          "as_of": "2026-11-27",
+          "run_id": 1,
+          "seconds": 58.18,
+          "phases": {
+            "discover": 0.02,
+            "bronze": 23.82,
+            "silver": 23.94,
+            "gold": 9.53,
+            "check": 0.65
+          },
+          "slowest_steps": [
+            {
+              "step": "bronze",
+              "source": "pos_sales",
+              "rows": 500064,
+              "seconds": 23.05
+            },
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 489546,
+              "seconds": 20.12
+            },
+            {
+              "step": "gold fact_sales",
+              "source": null,
+              "rows": 489546,
+              "seconds": 7.37
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-28",
+          "run_id": 2,
+          "seconds": 2.38,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.11,
+            "silver": 0.93,
+            "gold": 0.71,
+            "check": 0.5
+          },
+          "slowest_steps": [
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 841,
+              "seconds": 0.49
+            },
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.41
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 124,
+              "seconds": 0.29
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-29",
+          "run_id": 3,
+          "seconds": 1.83,
+          "phases": {
+            "discover": 0.01,
+            "bronze": 0.19,
+            "silver": 0.6,
+            "gold": 0.5,
+            "check": 0.46
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.38
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 232,
+              "seconds": 0.22
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 95,
+              "seconds": 0.18
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-30",
+          "run_id": 4,
+          "seconds": 1.48,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.11,
+            "silver": 0.38,
+            "gold": 0.43,
+            "check": 0.45
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.37
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 222,
+              "seconds": 0.21
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 130,
+              "seconds": 0.2
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-01",
+          "run_id": 5,
+          "seconds": 1.49,
+          "phases": {
+            "discover": 0.01,
+            "bronze": 0.11,
+            "silver": 0.35,
+            "gold": 0.45,
+            "check": 0.49
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.41
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 213,
+              "seconds": 0.22
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 113,
+              "seconds": 0.17
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-02",
+          "run_id": 6,
+          "seconds": 1.43,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.1,
+            "silver": 0.37,
+            "gold": 0.44,
+            "check": 0.45
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.36
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 104,
+              "seconds": 0.19
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 223,
+              "seconds": 0.19
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-03",
+          "run_id": 7,
+          "seconds": 1.46,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.09,
+            "silver": 0.4,
+            "gold": 0.42,
+            "check": 0.47
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.38
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 121,
+              "seconds": 0.18
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 219,
+              "seconds": 0.17
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-04",
+          "run_id": 8,
+          "seconds": 1.51,
+          "phases": {
+            "discover": 0.01,
+            "bronze": 0.1,
+            "silver": 0.42,
+            "gold": 0.45,
+            "check": 0.47
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.38
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 102,
+              "seconds": 0.19
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 210,
+              "seconds": 0.18
+            }
+          ]
+        }
+      ],
+      "history_slowest_steps": [
+        {
+          "step": "bronze",
+          "source": "pos_sales",
+          "rows": 500064,
+          "seconds": 23.05
+        },
+        {
+          "step": "silver pos_sales",
+          "source": "pos_sales",
+          "rows": 489546,
+          "seconds": 20.12
+        },
+        {
+          "step": "gold fact_sales",
+          "source": null,
+          "rows": 489546,
+          "seconds": 7.37
+        },
+        {
+          "step": "silver returns",
+          "source": "returns",
+          "rows": 8156,
+          "seconds": 1.78
+        },
+        {
+          "step": "gold dim_customer",
+          "source": null,
+          "rows": 7404,
+          "seconds": 1.36
+        }
+      ],
+      "history_top_waits": [
+        {
+          "wait_type": "CXPACKET",
+          "seconds": 268.4
+        },
+        {
+          "wait_type": "CXCONSUMER",
+          "seconds": 95.6
+        },
+        {
+          "wait_type": "WRITELOG",
+          "seconds": 10.4
+        },
+        {
+          "wait_type": "LATCH_EX",
+          "seconds": 8.9
+        },
+        {
+          "wait_type": "CXSYNC_PORT",
+          "seconds": 8.1
+        }
+      ],
+      "memory_at_start": {
+        "sql_committed_mb": 1109,
+        "sql_target_mb": 1109,
+        "os_available_mb": 912
+      },
+      "monthly_query": {
+        "rows": 1370,
+        "warmup_seconds": 0.247,
+        "runs_seconds": [
+          0.182,
+          0.183,
+          0.184,
+          0.188,
+          0.186,
+          0.184,
+          0.187,
+          0.178,
+          0.181,
+          0.178
+        ],
+        "median_seconds": 0.183,
+        "max_seconds": 0.188
+      },
+      "totals": {
+        "fact_sales_rows": 494327,
+        "fact_sales_net_sales": "13252963.95",
+        "fact_returns_rows": 9688,
+        "stores": 37,
+        "months": 38,
+        "silver_sales_lines": 494327,
+        "silver_net_sales": "13252963.95",
+        "database_size_mb": 2048
+      }
+    },
+    {
+      "build_seconds": 16.8,
+      "history_load_seconds": 54.04,
+      "daily_run_seconds": [
+        2.41,
+        1.83,
+        1.63,
+        1.49,
+        1.41,
+        1.52,
+        1.53
+      ],
+      "days": [
+        {
+          "as_of": "2026-11-27",
+          "run_id": 1,
+          "seconds": 54.04,
+          "phases": {
+            "discover": 0.01,
+            "bronze": 15.59,
+            "silver": 27.77,
+            "gold": 9.7,
+            "check": 0.73
+          },
+          "slowest_steps": [
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 489546,
+              "seconds": 24.29
+            },
+            {
+              "step": "bronze",
+              "source": "pos_sales",
+              "rows": 500064,
+              "seconds": 14.87
+            },
+            {
+              "step": "gold fact_sales",
+              "source": null,
+              "rows": 489546,
+              "seconds": 7.46
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-28",
+          "run_id": 2,
+          "seconds": 2.41,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.12,
+            "silver": 0.97,
+            "gold": 0.77,
+            "check": 0.45
+          },
+          "slowest_steps": [
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 841,
+              "seconds": 0.52
+            },
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.36
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 124,
+              "seconds": 0.29
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-29",
+          "run_id": 3,
+          "seconds": 1.83,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.18,
+            "silver": 0.58,
+            "gold": 0.47,
+            "check": 0.49
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.4
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 232,
+              "seconds": 0.21
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 95,
+              "seconds": 0.18
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-30",
+          "run_id": 4,
+          "seconds": 1.63,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.11,
+            "silver": 0.46,
+            "gold": 0.47,
+            "check": 0.47
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.39
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 222,
+              "seconds": 0.21
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 130,
+              "seconds": 0.21
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-01",
+          "run_id": 5,
+          "seconds": 1.49,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.1,
+            "silver": 0.38,
+            "gold": 0.46,
+            "check": 0.46
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.37
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 213,
+              "seconds": 0.23
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 113,
+              "seconds": 0.19
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-02",
+          "run_id": 6,
+          "seconds": 1.41,
+          "phases": {
+            "discover": 0.02,
+            "bronze": 0.09,
+            "silver": 0.36,
+            "gold": 0.41,
+            "check": 0.46
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.38
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 104,
+              "seconds": 0.2
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 223,
+              "seconds": 0.17
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-03",
+          "run_id": 7,
+          "seconds": 1.52,
+          "phases": {
+            "discover": 0.01,
+            "bronze": 0.1,
+            "silver": 0.4,
+            "gold": 0.46,
+            "check": 0.47
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.39
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 121,
+              "seconds": 0.19
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 219,
+              "seconds": 0.19
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-04",
+          "run_id": 8,
+          "seconds": 1.53,
+          "phases": {
+            "discover": 0.02,
+            "bronze": 0.11,
+            "silver": 0.42,
+            "gold": 0.44,
+            "check": 0.46
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.38
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 210,
+              "seconds": 0.18
+            },
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 974,
+              "seconds": 0.18
+            }
+          ]
+        }
+      ],
+      "history_slowest_steps": [
+        {
+          "step": "silver pos_sales",
+          "source": "pos_sales",
+          "rows": 489546,
+          "seconds": 24.29
+        },
+        {
+          "step": "bronze",
+          "source": "pos_sales",
+          "rows": 500064,
+          "seconds": 14.87
+        },
+        {
+          "step": "gold fact_sales",
+          "source": null,
+          "rows": 489546,
+          "seconds": 7.46
+        },
+        {
+          "step": "silver returns",
+          "source": "returns",
+          "rows": 8156,
+          "seconds": 1.79
+        },
+        {
+          "step": "gold dim_customer",
+          "source": null,
+          "rows": 7404,
+          "seconds": 1.38
+        }
+      ],
+      "history_top_waits": [
+        {
+          "wait_type": "CXPACKET",
+          "seconds": 308.1
+        },
+        {
+          "wait_type": "CXCONSUMER",
+          "seconds": 100.1
+        },
+        {
+          "wait_type": "LATCH_EX",
+          "seconds": 9.5
+        },
+        {
+          "wait_type": "CXSYNC_PORT",
+          "seconds": 8.2
+        },
+        {
+          "wait_type": "SOS_SCHEDULER_YIELD",
+          "seconds": 3.0
+        }
+      ],
+      "memory_at_start": {
+        "sql_committed_mb": 1446,
+        "sql_target_mb": 1446,
+        "os_available_mb": 994
+      },
+      "monthly_query": {
+        "rows": 1370,
+        "warmup_seconds": 0.25,
+        "runs_seconds": [
+          0.182,
+          0.181,
+          0.184,
+          0.186,
+          0.193,
+          0.188,
+          0.183,
+          0.182,
+          0.186,
+          0.287
+        ],
+        "median_seconds": 0.185,
+        "max_seconds": 0.287
+      },
+      "totals": {
+        "fact_sales_rows": 494327,
+        "fact_sales_net_sales": "13252963.95",
+        "fact_returns_rows": 9688,
+        "stores": 37,
+        "months": 38,
+        "silver_sales_lines": 494327,
+        "silver_net_sales": "13252963.95",
+        "database_size_mb": 2048
+      }
+    },
+    {
+      "build_seconds": 5.5,
+      "history_load_seconds": 56.97,
+      "daily_run_seconds": [
+        2.38,
+        1.87,
+        1.54,
+        1.5,
+        1.44,
+        1.63,
+        1.56
+      ],
+      "days": [
+        {
+          "as_of": "2026-11-27",
+          "run_id": 1,
+          "seconds": 56.97,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 22.19,
+            "silver": 24.04,
+            "gold": 9.9,
+            "check": 0.66
+          },
+          "slowest_steps": [
+            {
+              "step": "bronze",
+              "source": "pos_sales",
+              "rows": 500064,
+              "seconds": 21.43
+            },
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 489546,
+              "seconds": 20.59
+            },
+            {
+              "step": "gold fact_sales",
+              "source": null,
+              "rows": 489546,
+              "seconds": 7.58
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-28",
+          "run_id": 2,
+          "seconds": 2.38,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.11,
+            "silver": 0.97,
+            "gold": 0.75,
+            "check": 0.47
+          },
+          "slowest_steps": [
+            {
+              "step": "silver pos_sales",
+              "source": "pos_sales",
+              "rows": 841,
+              "seconds": 0.5
+            },
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.39
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 124,
+              "seconds": 0.31
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-29",
+          "run_id": 3,
+          "seconds": 1.87,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.19,
+            "silver": 0.58,
+            "gold": 0.52,
+            "check": 0.51
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.41
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 232,
+              "seconds": 0.23
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 95,
+              "seconds": 0.18
+            }
+          ]
+        },
+        {
+          "as_of": "2026-11-30",
+          "run_id": 4,
+          "seconds": 1.54,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.12,
+            "silver": 0.39,
+            "gold": 0.47,
+            "check": 0.5
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.41
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 222,
+              "seconds": 0.22
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 130,
+              "seconds": 0.19
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-01",
+          "run_id": 5,
+          "seconds": 1.5,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.09,
+            "silver": 0.38,
+            "gold": 0.49,
+            "check": 0.46
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.39
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 213,
+              "seconds": 0.24
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 113,
+              "seconds": 0.18
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-02",
+          "run_id": 6,
+          "seconds": 1.44,
+          "phases": {
+            "discover": 0.0,
+            "bronze": 0.1,
+            "silver": 0.36,
+            "gold": 0.43,
+            "check": 0.48
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.39
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 104,
+              "seconds": 0.2
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 223,
+              "seconds": 0.18
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-03",
+          "run_id": 7,
+          "seconds": 1.63,
+          "phases": {
+            "discover": 0.01,
+            "bronze": 0.11,
+            "silver": 0.39,
+            "gold": 0.52,
+            "check": 0.51
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.42
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 121,
+              "seconds": 0.19
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 219,
+              "seconds": 0.19
+            }
+          ]
+        },
+        {
+          "as_of": "2026-12-04",
+          "run_id": 8,
+          "seconds": 1.56,
+          "phases": {
+            "discover": 0.02,
+            "bronze": 0.11,
+            "silver": 0.44,
+            "gold": 0.47,
+            "check": 0.46
+          },
+          "slowest_steps": [
+            {
+              "step": "check reconcile_gold",
+              "source": null,
+              "rows": 0,
+              "seconds": 0.39
+            },
+            {
+              "step": "silver crm_customer",
+              "source": "crm_customers",
+              "rows": 102,
+              "seconds": 0.19
+            },
+            {
+              "step": "gold fact_returns",
+              "source": null,
+              "rows": 210,
+              "seconds": 0.17
+            }
+          ]
+        }
+      ],
+      "history_slowest_steps": [
+        {
+          "step": "bronze",
+          "source": "pos_sales",
+          "rows": 500064,
+          "seconds": 21.43
+        },
+        {
+          "step": "silver pos_sales",
+          "source": "pos_sales",
+          "rows": 489546,
+          "seconds": 20.59
+        },
+        {
+          "step": "gold fact_sales",
+          "source": null,
+          "rows": 489546,
+          "seconds": 7.58
+        },
+        {
+          "step": "silver returns",
+          "source": "returns",
+          "rows": 8156,
+          "seconds": 1.79
+        },
+        {
+          "step": "gold dim_customer",
+          "source": null,
+          "rows": 7404,
+          "seconds": 1.35
+        }
+      ],
+      "history_top_waits": [
+        {
+          "wait_type": "CXPACKET",
+          "seconds": 274.1
+        },
+        {
+          "wait_type": "CXCONSUMER",
+          "seconds": 97.6
+        },
+        {
+          "wait_type": "WRITELOG",
+          "seconds": 13.0
+        },
+        {
+          "wait_type": "LATCH_EX",
+          "seconds": 9.0
+        },
+        {
+          "wait_type": "CXSYNC_PORT",
+          "seconds": 8.4
+        }
+      ],
+      "memory_at_start": {
+        "sql_committed_mb": 1582,
+        "sql_target_mb": 1582,
+        "os_available_mb": 1007
+      },
+      "monthly_query": {
+        "rows": 1370,
+        "warmup_seconds": 0.259,
+        "runs_seconds": [
+          0.187,
+          0.182,
+          0.183,
+          0.185,
+          0.186,
+          0.187,
+          0.193,
+          0.195,
+          0.19,
+          0.192
+        ],
+        "median_seconds": 0.187,
+        "max_seconds": 0.195
+      },
+      "totals": {
+        "fact_sales_rows": 494327,
+        "fact_sales_net_sales": "13252963.95",
+        "fact_returns_rows": 9688,
+        "stores": 37,
+        "months": 38,
+        "silver_sales_lines": 494327,
+        "silver_net_sales": "13252963.95",
+        "database_size_mb": 2048
+      }
+    }
+  ],
+  "finished_at": "2026-12-26T13:37:13",
+  "summary": {
+    "history_load": {
+      "median_seconds": 56.97,
+      "worst_seconds": 1713.98,
+      "target_seconds": 600.0,
+      "meets_target": false
+    },
+    "daily_run": {
+      "median_seconds": 2.41,
+      "worst_seconds": 2.54,
+      "target_seconds": 120.0,
+      "meets_target": true
+    },
+    "monthly_query": {
+      "median_seconds": 0.182,
+      "worst_seconds": 0.287,
+      "target_seconds": 2.0,
+      "meets_target": true
+    }
+  }
+}

@@ -77,8 +77,10 @@ BEGIN
 END;
 GO
 
--- Clustered by date: the report reads sales by period ("monthly sales by region and store"). A starting point;
--- the 0.5M-row performance work (M5) measures it against a clustered columnstore.
+-- Clustered by date: the report reads sales by period ("monthly sales by region and store"). Measured against a
+-- clustered columnstore at 0.5M lines (Task 44, ADR 0040): the monthly sales query went from 0.16 s to 0.14 s,
+-- but the history fact load took 3.5 s longer and every daily fact load 0.5 s longer (delta store), so the
+-- rowstore stays. Revisit when the fact is tens of millions of rows.
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'CIX_gold_fact_sales_date')
     CREATE CLUSTERED INDEX CIX_gold_fact_sales_date ON gold.fact_sales (date_key);
 GO
