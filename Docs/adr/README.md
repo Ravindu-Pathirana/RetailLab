@@ -44,6 +44,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0036 | [A file whose name date is not its folder date is rejected](0036-file-date-is-folder-date.md) | Proposed |
 | 0037 | [The expected-file calendar lives in the contracts and is copied to the database by every run](0037-expected-file-calendar.md) | Proposed |
 | 0038 | [The large-data generator builds a clean model, then adds the measured problems](0038-large-data-generator.md) | Proposed |
+| 0039 | [The benchmark replays the large dataset on a fresh database, three times, and judges the worst run](0039-benchmark-method.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 

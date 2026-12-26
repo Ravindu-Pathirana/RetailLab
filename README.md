@@ -268,6 +268,28 @@ $env:DATA_ROOT = "C:\RetailLab\data_large"; python -m brightmart run-all   # loa
 scaled with it. The same `--sales-lines` and `--seed` always give byte-identical files. It refuses to
 write into a `Landing` folder that already has files. Generating 0.5 million lines takes about 20 s.
 
+## Performance benchmark
+
+`scripts\benchmark.py` times the three things requirement 6.1 sets targets for (ADR 0039): loading the
+large history (under 10 minutes), a daily run (under 2 minutes) and the monthly sales query (under 2 s, warm
+cache). It generates the 0.5 million-line dataset, then for each repetition builds a **fresh** database
+`RetailDW_Perf` from `sql\`, copies the Landing folder, and runs one pipeline run per business date, oldest
+first, as the daily job does. After the last day it runs the monthly sales query of `sql\README.md` once to
+warm the cache, then 10 times.
+
+```powershell
+python scripts\benchmark.py --label baseline          # 0.5M lines, 3 repetitions: about 12 minutes
+python scripts\benchmark.py --label tuned --repeat 5  # after a change, to compare
+```
+
+It writes `perf_output\<label>.json` (every number) and `perf_output\<label>.md` (the tables), with the
+laptop's CPU, memory and disk, SQL Server's memory cap, the per-phase split of every run (from
+`audit.step_log`), the slowest steps and SQL Server's top waits during the history load. A target is met
+only if the **worst** repetition meets it. It never touches `RetailDW` or `RetailDW_Test` (it refuses those
+names, because it drops its own database at the end; `--keep-database` keeps it to look at plans). Alert
+e-mails are off during the benchmark. The baseline before tuning is in
+[Docs/performance/baseline.md](Docs/performance/baseline.md).
+
 ## Configuration
 
 All settings come from environment variables, loaded from `.env` (see `.env.example`).
