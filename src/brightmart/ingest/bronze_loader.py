@@ -27,7 +27,7 @@ import pandas as pd
 from brightmart.contracts import Contract, bronze_column, expected_columns
 from brightmart.paths import LandedFile
 
-BATCH_ROWS = 20_000  # rows per executemany call: bounded memory for the 0.5M-row history
+BATCH_ROWS = 20_000  # rows per INSERT ... OPENJSON statement: bounded memory for the 0.5M-row history
 REASON_MAX = 1000  # audit.file_log.reject_reason is nvarchar(1000)
 
 
@@ -203,34 +203,43 @@ def _check_lengths(cursor, table: str, df: pd.DataFrame) -> None:
 
 
 def _bulk_insert(cursor, table: str, df: pd.DataFrame, run_id: int, file_id: int) -> None:
-    """Insert in batches with pyodbc fast_executemany (one round trip per batch, not per row)."""
+    """Insert in batches: each batch is ONE statement, INSERT ... SELECT FROM OPENJSON(@batch).
+
+    The batch goes to SQL Server as one JSON array of rows (one array per row, columns in df order) and
+    OPENJSON turns it back into rows, set-based. pyodbc fast_executemany sends parameter arrays that the
+    server still executes row by row: the 0.5M history file took 17-21 s that way, 9.4 s like this (Task 44,
+    ADR 0040). Values stay exactly as delivered: str or NULL, '' stays '', spaces and newlines kept.
+    Lengths are checked before (_check_lengths), so OPENJSON never has to cut a value.
+    """
     if df.empty:
         return
-    import pyodbc  # lazy: unit tests run without an ODBC driver
-
     sizes = _columns(cursor, table)
-    columns = ["run_id", "file_id", *df.columns]
-    sql = f"INSERT {table} ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})"
-    values = df.astype(object).where(df.notna(), None).itertuples(index=False, name=None)
-    # A cursor of its own: setinputsizes stays on a cursor, and would break the next query on it.
-    # Same connection, so still the same transaction.
-    insert = cursor.connection.cursor()
-    try:
-        insert.fast_executemany = True
-        insert.setinputsizes(
-            [(pyodbc.SQL_INTEGER, 0, 0)] * 3  # run_id, file_id, source_row_num
-            + [(pyodbc.SQL_WVARCHAR, 0 if sizes[c] == -1 else sizes[c], 0) for c in df.columns[1:]]
-        )
-        batch: list[tuple] = []
-        for row in values:
-            batch.append((run_id, file_id, *row))
-            if len(batch) == BATCH_ROWS:
-                insert.executemany(sql, batch)
-                batch = []
-        if batch:
-            insert.executemany(sql, batch)
-    finally:
-        insert.close()
+    columns = list(df.columns)  # source_row_num, then the bronze columns
+    sql = _openjson_insert(table, columns, sizes)
+    rows = df.astype(object).where(df.notna(), None).values.tolist()
+    for start in range(0, len(rows), BATCH_ROWS):
+        batch = json.dumps(rows[start : start + BATCH_ROWS], ensure_ascii=False, default=_json_value)
+        cursor.execute(sql, run_id, file_id, batch)
+
+
+def _openjson_insert(table: str, columns: list[str], sizes: dict[str, int]) -> str:
+    """INSERT <table> (run_id, file_id, columns) SELECT ?, ?, j.* FROM OPENJSON(?) WITH (one per column)."""
+
+    def sql_type(column: str) -> str:
+        if column == "source_row_num":
+            return "int"
+        return "nvarchar(max)" if sizes[column] == -1 else f"nvarchar({sizes[column]})"
+
+    shape = ", ".join(f"[{c}] {sql_type(c)} '$[{i}]'" for i, c in enumerate(columns))
+    return (
+        f"INSERT {table} (run_id, file_id, {', '.join(columns)}) "
+        f"SELECT ?, ?, {', '.join(f'j.[{c}]' for c in columns)} FROM OPENJSON(?) WITH ({shape}) AS j"
+    )
+
+
+def _json_value(value):
+    """numpy integers (source_row_num) are not JSON by themselves."""
+    return int(value)
 
 
 def _record_failed(

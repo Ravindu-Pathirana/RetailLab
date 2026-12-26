@@ -198,8 +198,59 @@ def server_snapshot(conn) -> dict:
     }
 
 
+def process_memory() -> dict:
+    """This Python process's page faults and memory (Windows), {} elsewhere or if the call fails.
+
+    The pipeline runs in this process, so a history load that pages shows here (Task 44: a stalled load
+    with no SQL Server waits at all was the client side).
+    """
+    if sys.platform != "win32":
+        return {}
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+            (name, ctypes.c_size_t)
+            for name in (
+                "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage",
+            )
+        ]  # fmt: skip
+
+    try:
+        kernel32 = ctypes.windll.kernel32
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.K32GetProcessMemoryInfo.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(Counters),
+            wintypes.DWORD,
+        ]
+        c = Counters()
+        c.cb = ctypes.sizeof(c)
+        if not kernel32.K32GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(c), c.cb):
+            return {}
+    except (AttributeError, OSError):
+        return {}
+    return {
+        "page_faults": c.PageFaultCount,
+        "working_set_mb": round(c.WorkingSetSize / 2**20),
+        "peak_working_set_mb": round(c.PeakWorkingSetSize / 2**20),
+    }
+
+
 def _idle(wait_type: str) -> bool:
     return any(fnmatch.fnmatchcase(wait_type, p.replace("%", "*")) for p in IDLE_WAITS)
+
+
+def python_load(before: dict, after: dict) -> dict:
+    """Page faults of this process during the history load, and its peak memory so far."""
+    if "page_faults" not in before or "page_faults" not in after:
+        return {}
+    return {
+        "page_faults": after["page_faults"] - before["page_faults"],
+        "peak_working_set_mb": after["peak_working_set_mb"],
+    }
 
 
 def top_waits(before: dict, after: dict, top: int = 5) -> list[dict]:
@@ -289,7 +340,13 @@ def repetition(settings, dataset: Path, work: Path, database: str, query_runs: i
     server.autocommit = True
     try:
         before, after = server_snapshot(server), {}
-        days = run_days(run_settings, after_first=lambda: after.update(server_snapshot(server)))
+        python_before, python_after = process_memory(), {}
+
+        def history_done() -> None:
+            after.update(server_snapshot(server))
+            python_after.update(process_memory())
+
+        days = run_days(run_settings, after_first=history_done)
     finally:
         server.close()
     conn = connect(run_settings)
@@ -305,6 +362,7 @@ def repetition(settings, dataset: Path, work: Path, database: str, query_runs: i
             "history_slowest_steps": slowest_steps(conn, days[0]["run_id"]),
             "history_top_waits": top_waits(before, after),
             "memory_at_start": {k: v for k, v in before.items() if k != "waits"},
+            "python_history_load": python_load(python_before, python_after),
             "monthly_query": time_query(conn, MONTHLY_QUERY, query_runs),
             "totals": warehouse_totals(conn),
         }
@@ -441,17 +499,19 @@ def markdown(result: dict) -> str:
             "",
             "What SQL Server waited on during the history load (wait statistics, idle waits left out; "
             "parallel threads each count their own wait, so CX* waits can be longer than the run), "
-            "and its memory when the repetition started:",
+            "its memory when the repetition started, and the page faults of the Python process that ran "
+            "the pipeline during the history load:",
             "",
-            "| # | SQL Server memory | Free OS memory | Top waits (seconds) |",
-            "| ---: | ---: | ---: | --- |",
+            "| # | SQL Server memory | Free OS memory | Python page faults | Top waits (seconds) |",
+            "| ---: | ---: | ---: | ---: | --- |",
         ]
         for i, r in enumerate(result["repetitions"], 1):
             mem = r.get("memory_at_start", {})
             waits = ", ".join(f"{w['wait_type']} {w['seconds']:,.1f}" for w in r.get("history_top_waits", []))
+            faults = r.get("python_history_load", {}).get("page_faults")
             lines.append(
                 f"| {i} | {mem.get('sql_committed_mb', '?'):,} MB | {mem.get('os_available_mb', '?'):,} MB "
-                f"| {waits} |"
+                f"| {'' if faults is None else f'{faults:,}'} | {waits} |"
             )
     last = result["repetitions"][-1]
     lines += ["", "Every run of the last repetition (seconds):", ""]

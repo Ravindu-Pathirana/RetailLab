@@ -232,3 +232,18 @@ def test_no_waits_when_the_server_refused_to_show_them():
 )
 def test_idle_waits(wait, idle):
     assert bench._idle(wait) is idle
+
+
+def test_python_page_faults_are_counted_over_the_history_load():
+    before = {"page_faults": 1_000, "working_set_mb": 50, "peak_working_set_mb": 60}
+    after = {"page_faults": 151_000, "working_set_mb": 300, "peak_working_set_mb": 520}
+    assert bench.python_load(before, after) == {"page_faults": 150_000, "peak_working_set_mb": 520}
+    assert bench.python_load({}, after) == {}  # not on Windows: nothing, the benchmark goes on
+
+
+def test_this_process_can_read_its_own_memory_counters():
+    info = bench.process_memory()
+    if sys.platform == "win32":
+        assert info["page_faults"] > 0 and info["peak_working_set_mb"] >= info["working_set_mb"] > 0
+    else:
+        assert info == {}

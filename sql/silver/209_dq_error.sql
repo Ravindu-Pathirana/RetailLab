@@ -37,6 +37,8 @@ BEGIN
     -- The findings go through #found, one IF branch per bronze table, so each statement names its functions
     -- directly: no dynamic SQL, and the plans are compiled once and reused (a single UNION ALL of all nine
     -- functions filtered on @table_name, with OPTION (RECOMPILE), made the real-data replay 4x slower).
+    -- WITH (TABLOCK) lets SQL Server insert into #found in parallel, so the whole check gets a parallel plan
+    -- (Task 44, ADR 0040): without it the 0.5M history file was checked on one thread, 26 s instead of 5 s.
     CREATE TABLE #found (
         source_row_num int           NOT NULL,
         rule_code      varchar(50)   NOT NULL,
@@ -45,32 +47,32 @@ BEGIN
     );
 
     IF @table_name = 'store_master'
-        INSERT #found SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
-                      FROM silver.fn_reject_store_master(@file_id)
-                      UNION ALL
-                      SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
-                      FROM silver.fn_warn_store_master(@file_id);
+        INSERT #found WITH (TABLOCK) SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
+                                     FROM silver.fn_reject_store_master(@file_id)
+                                     UNION ALL
+                                     SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
+                                     FROM silver.fn_warn_store_master(@file_id);
     ELSE IF @table_name = 'erp_category'
-        INSERT #found SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
-                      FROM silver.fn_reject_erp_category(@file_id);
+        INSERT #found WITH (TABLOCK) SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
+                                     FROM silver.fn_reject_erp_category(@file_id);
     ELSE IF @table_name = 'erp_product'
-        INSERT #found SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
-                      FROM silver.fn_reject_erp_product(@file_id);
+        INSERT #found WITH (TABLOCK) SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
+                                     FROM silver.fn_reject_erp_product(@file_id);
     ELSE IF @table_name = 'crm_customer'
-        INSERT #found SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
-                      FROM silver.fn_reject_crm_customer(@file_id)
-                      UNION ALL
-                      SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
-                      FROM silver.fn_warn_crm_customer(@file_id);
+        INSERT #found WITH (TABLOCK) SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
+                                     FROM silver.fn_reject_crm_customer(@file_id)
+                                     UNION ALL
+                                     SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
+                                     FROM silver.fn_warn_crm_customer(@file_id);
     ELSE IF @table_name = 'pos_sales'
-        INSERT #found SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
-                      FROM silver.fn_reject_pos_sales(@file_id);
+        INSERT #found WITH (TABLOCK) SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
+                                     FROM silver.fn_reject_pos_sales(@file_id);
     ELSE IF @table_name = 'returns'
-        INSERT #found SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
-                      FROM silver.fn_reject_returns(@file_id)
-                      UNION ALL
-                      SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
-                      FROM silver.fn_warn_returns(@file_id);
+        INSERT #found WITH (TABLOCK) SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
+                                     FROM silver.fn_reject_returns(@file_id)
+                                     UNION ALL
+                                     SELECT source_row_num, rule_code, column_name, LEFT(bad_value, 400)
+                                     FROM silver.fn_warn_returns(@file_id);
 
     BEGIN TRANSACTION;
 

@@ -60,6 +60,22 @@ def test_csv_keeps_values_exactly_as_sent(tmp_path):
     assert _check({"sales": df}, "pos_sales").ok
 
 
+def test_csv_repeated_values_share_one_string_and_keep_their_value(tmp_path):
+    # Task 44: the 0.5M-line history file is read with one str per distinct value (memory); same values
+    path = _write(
+        tmp_path,
+        "sales_20261128.csv",
+        SALES_HEADER + "\n"
+        "ORD1,1,2026-11-28,STR-001,,SKU-1,1,2.00,0,Card\n"
+        "ORD2,1,2026-11-28,STR-001,,SKU-1,1,2.00,0,Card\n"
+        "ORD3,2,2026-11-28, STR-001,,SKU-1,1,2.00,0,card\n",
+    )
+    df = read_raw(path, CONTRACTS["pos_sales"])["sales"]
+    assert df.iloc[0]["store_code"] is df.iloc[1]["store_code"]  # shared
+    assert df.iloc[2]["store_code"] == " STR-001" and df.iloc[2]["payment_method"] == "card"  # not merged
+    assert list(df["order_id"]) == ["ORD1", "ORD2", "ORD3"]
+
+
 def test_csv_byte_order_mark_is_not_part_of_the_first_column(tmp_path):
     path = _write(tmp_path, "stores_20261127.csv", "﻿store_code,store_name,city,state,region,open_date\n")
     df = read_raw(path, CONTRACTS["store_master"])["stores"]
