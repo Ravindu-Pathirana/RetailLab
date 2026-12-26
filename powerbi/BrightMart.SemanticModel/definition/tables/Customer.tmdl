@@ -1,0 +1,76 @@
+/// One row per customer version (SCD type 2), plus the walk-in member. No names: the report does not need them.
+table Customer
+	lineageTag: 5cff382e-f049-5770-8f80-c3d76b73bec4
+
+	column customer_key
+		dataType: int64
+		isHidden
+		isKey
+		formatString: 0
+		lineageTag: dfae5b92-fe6e-5ace-a821-8c03abdab2f6
+		summarizeBy: none
+		sourceColumn: customer_key
+
+	column 'Customer ID'
+		dataType: string
+		lineageTag: 808a8d39-0110-5fd2-bf51-c3925e0a20fb
+		summarizeBy: none
+		sourceColumn: Customer ID
+
+	column 'Customer version'
+		dataType: int64
+		formatString: 0
+		lineageTag: 75811183-eb52-515f-b786-f4e8d6047508
+		summarizeBy: none
+		sourceColumn: Customer version
+
+	/// The tier at the time of purchase.
+	column 'Loyalty tier'
+		dataType: string
+		lineageTag: 707ef47c-a203-5726-9c4a-8afccbe94a78
+		summarizeBy: none
+		sourceColumn: Loyalty tier
+
+	column 'Customer city'
+		dataType: string
+		lineageTag: eee71f4d-fc9c-5a63-a8bc-4d1c7cadce84
+		summarizeBy: none
+		sourceColumn: Customer city
+
+	column 'Customer state'
+		dataType: string
+		lineageTag: d2b237cc-16b3-58ad-96a2-f492850214df
+		summarizeBy: none
+		sourceColumn: Customer state
+
+	column 'Customer valid from'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 4a13cc84-6ccf-51e5-ad20-a61ae910041b
+		summarizeBy: none
+		sourceColumn: Customer valid from
+
+	column 'Customer valid to'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 8bc5b4ee-feeb-5f26-bd28-5cd9fdc5e8c2
+		summarizeBy: none
+		sourceColumn: Customer valid to
+
+	column 'Current customer version'
+		dataType: boolean
+		lineageTag: 91572d96-c3eb-5a7e-8aa4-30dfff009f71
+		summarizeBy: none
+		sourceColumn: Current customer version
+
+	partition Customer = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(SqlServer, SqlDatabase),
+				    View = Source{[Schema = "gold", Item = "vw_customer"]}[Data],
+				    Columns = Table.SelectColumns(View, {"customer_key", "customer_id", "version_number", "loyalty_tier", "city", "state", "valid_from", "valid_to", "is_current"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"customer_key", Int64.Type}, {"customer_id", type text}, {"version_number", Int64.Type}, {"loyalty_tier", type text}, {"city", type text}, {"state", type text}, {"valid_from", type date}, {"valid_to", type date}, {"is_current", type logical}}),
+				    Names = Table.RenameColumns(Types, {{"customer_id", "Customer ID"}, {"version_number", "Customer version"}, {"loyalty_tier", "Loyalty tier"}, {"city", "Customer city"}, {"state", "Customer state"}, {"valid_from", "Customer valid from"}, {"valid_to", "Customer valid to"}, {"is_current", "Current customer version"}})
+				in
+				    Names

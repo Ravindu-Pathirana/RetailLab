@@ -1,0 +1,95 @@
+/// One row per product version (SCD type 2): a sale points at the version valid on its order date.
+table Product
+	lineageTag: 6c164040-934f-549c-86ba-c663de02d82e
+
+	column product_key
+		dataType: int64
+		isHidden
+		isKey
+		formatString: 0
+		lineageTag: 383f8f96-18e0-5aac-9d53-e7fac8c3ebf8
+		summarizeBy: none
+		sourceColumn: product_key
+
+	column SKU
+		dataType: string
+		lineageTag: 0d625089-8c01-5152-a10d-8396d76d8a9b
+		summarizeBy: none
+		sourceColumn: SKU
+
+	column 'Product version'
+		dataType: int64
+		formatString: 0
+		lineageTag: e7b23d57-b4f5-5ed1-b9b2-9de8354e68b5
+		summarizeBy: none
+		sourceColumn: Product version
+
+	column Product
+		dataType: string
+		lineageTag: 5b0d03a1-8e59-5591-bd9a-c395cc1451f5
+		summarizeBy: none
+		sourceColumn: Product
+
+	column Category
+		dataType: string
+		lineageTag: 0c9a904d-9d86-5307-94de-e137a1802fc8
+		summarizeBy: none
+		sourceColumn: Category
+
+	column Department
+		dataType: string
+		lineageTag: 5ba91428-8a4e-5a36-848a-7469e2ef49ab
+		summarizeBy: none
+		sourceColumn: Department
+
+	column 'Unit cost'
+		dataType: decimal
+		formatString: \$#,0.00
+		lineageTag: 3e4dfeff-0b6d-5171-92e0-df6115fc9ae6
+		summarizeBy: none
+		sourceColumn: Unit cost
+
+	column 'List price'
+		dataType: decimal
+		formatString: \$#,0.00
+		lineageTag: 1c70673f-756b-5297-995c-4a0986cf1f52
+		summarizeBy: none
+		sourceColumn: List price
+
+	column 'Active product'
+		dataType: boolean
+		lineageTag: 8e369d85-d533-5de6-a31c-2f656974bc50
+		summarizeBy: none
+		sourceColumn: Active product
+
+	column 'Product valid from'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 32ded1eb-ebe4-5416-9320-90c31ef895ee
+		summarizeBy: none
+		sourceColumn: Product valid from
+
+	column 'Product valid to'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 132e33a2-cbca-5e65-978a-c9c81ee8701d
+		summarizeBy: none
+		sourceColumn: Product valid to
+
+	column 'Current product version'
+		dataType: boolean
+		lineageTag: f4a131be-65a1-5061-9b1d-943084c322ae
+		summarizeBy: none
+		sourceColumn: Current product version
+
+	partition Product = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(SqlServer, SqlDatabase),
+				    View = Source{[Schema = "gold", Item = "vw_product"]}[Data],
+				    Columns = Table.SelectColumns(View, {"product_key", "sku", "version_number", "product_name", "category_name", "department", "unit_cost", "list_price", "is_active", "valid_from", "valid_to", "is_current"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"product_key", Int64.Type}, {"sku", type text}, {"version_number", Int64.Type}, {"product_name", type text}, {"category_name", type text}, {"department", type text}, {"unit_cost", Currency.Type}, {"list_price", Currency.Type}, {"is_active", type logical}, {"valid_from", type date}, {"valid_to", type date}, {"is_current", type logical}}),
+				    Names = Table.RenameColumns(Types, {{"sku", "SKU"}, {"version_number", "Product version"}, {"product_name", "Product"}, {"category_name", "Category"}, {"department", "Department"}, {"unit_cost", "Unit cost"}, {"list_price", "List price"}, {"is_active", "Active product"}, {"valid_from", "Product valid from"}, {"valid_to", "Product valid to"}, {"is_current", "Current product version"}})
+				in
+				    Names

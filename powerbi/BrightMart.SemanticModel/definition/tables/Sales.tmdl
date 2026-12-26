@@ -1,0 +1,164 @@
+/// One row per order line (grain of gold.fact_sales).
+table Sales
+	lineageTag: f83b00d0-a7e6-56e9-8c19-82ab9661045e
+
+	/// Sum of the line amounts rounded to the cent. Returns are not deducted.
+	measure 'Net sales' = SUM(Sales[net_sales])
+		formatString: \$#,0.00
+		lineageTag: f26d7f39-b4b0-5b51-af79-6c9c185802a6
+
+	/// Quantity x unit cost of the product version valid on the order date.
+	measure 'Cost of sales' = SUM(Sales[cost_of_sales])
+		formatString: \$#,0.00
+		lineageTag: dfd945a6-bc17-502c-8ba3-e4ea048bea5d
+
+	/// Net sales - cost of sales.
+	measure 'Gross margin' = [Net sales] - [Cost of sales]
+		formatString: \$#,0.00
+		lineageTag: de3641f2-ccb3-52e6-a572-3a1f6f31efe5
+
+	/// Gross margin / net sales.
+	measure 'Gross margin %' = DIVIDE([Gross margin], [Net sales])
+		formatString: 0.00%
+		lineageTag: eba82170-fdac-5d18-b125-890f8176ecfe
+
+	/// Units on the order lines.
+	measure 'Units sold' = SUM(Sales[quantity])
+		formatString: #,0
+		lineageTag: 60ac7c6f-195c-57eb-b1b2-4031a34fd982
+
+	/// Number of order lines.
+	measure 'Order lines' = COUNTROWS(Sales)
+		formatString: #,0
+		lineageTag: 35b6b59a-f741-5b12-bea5-192ebb41a2c3
+
+	/// Number of distinct orders. It does not add up over products: one order can hold several.
+	measure 'Order count' = DISTINCTCOUNT(Sales[order_id])
+		formatString: #,0
+		lineageTag: 90012a2a-6603-55e3-8135-d8dcdbc83b26
+
+	/// Net sales / order count.
+	measure 'Average order value' = DIVIDE([Net sales], [Order count])
+		formatString: \$#,0.00
+		lineageTag: ede51229-c41e-5daa-b339-f2d96865e122
+
+	/// Order lines whose net sales are lower than their cost of sales; 0 when there are none.
+	measure 'Lines sold below cost' = IF(NOT ISBLANK([Order lines]), CALCULATE([Order lines], KEEPFILTERS(Sales[Sold below cost] = TRUE())) + 0)
+		formatString: #,0
+		lineageTag: 8f7bb62d-b0dc-54cb-a0ba-1d64d0c96648
+
+	/// Net sales of the lines with no customer.
+	measure 'Walk-in net sales' = CALCULATE([Net sales], KEEPFILTERS(Sales[Walk-in] = TRUE()))
+		formatString: \$#,0.00
+		lineageTag: b28d3c56-bd39-5d76-8093-cfd64d8b373a
+
+	/// Walk-in net sales / total net sales.
+	measure 'Walk-in share' = DIVIDE([Walk-in net sales] + 0, [Net sales])
+		formatString: 0.00%
+		lineageTag: 3b6a5e5b-3c02-5355-b1d1-0db4db038192
+
+	/// Distinct customers with a purchase in the period. Walk-ins are not counted; a customer who changed tier counts once.
+	measure 'Loyalty customers' = DISTINCTCOUNTNOBLANK(Sales[customer_id])
+		formatString: #,0
+		lineageTag: 3d1496d1-a714-59fc-a381-238fff0c6dbf
+
+	column order_id
+		dataType: string
+		isHidden
+		lineageTag: b2213d22-4b2e-5ea9-8f7e-22f640481736
+		summarizeBy: none
+		sourceColumn: order_id
+
+	column date_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 2514a4f0-e91d-574f-84fe-475772b75c84
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column store_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: bdace745-78c5-5611-ac4c-dc7237d10d0c
+		summarizeBy: none
+		sourceColumn: store_key
+
+	column product_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: b2c019f5-2221-53d9-ac5d-d9ddb90fd51c
+		summarizeBy: none
+		sourceColumn: product_key
+
+	column customer_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 1a4ba244-40e4-590f-964b-728044c55220
+		summarizeBy: none
+		sourceColumn: customer_key
+
+	/// Business id, blank for walk-in sales: one customer has several customer_key versions.
+	column customer_id
+		dataType: string
+		isHidden
+		lineageTag: eb5cb857-210d-58df-a2ad-ab6ee02f1d16
+		summarizeBy: none
+		sourceColumn: customer_id
+
+	column 'Walk-in'
+		dataType: boolean
+		lineageTag: 57d58728-418b-5609-b590-def02e6b7a09
+		summarizeBy: none
+		sourceColumn: Walk-in
+
+	column 'Payment method'
+		dataType: string
+		lineageTag: 772aad81-a76c-5547-805d-243ff519dc1c
+		summarizeBy: none
+		sourceColumn: Payment method
+
+	column quantity
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 5937dc11-9b94-5497-98ab-cc5a6d8990ca
+		summarizeBy: none
+		sourceColumn: quantity
+
+	/// Already rounded to the cent per line in SQL; never recalculated here.
+	column net_sales
+		dataType: decimal
+		isHidden
+		lineageTag: 7b80ba71-b2c7-5ea5-900a-22e0954e975d
+		summarizeBy: none
+		sourceColumn: net_sales
+
+	/// quantity x unit cost of the product version valid on the order date.
+	column cost_of_sales
+		dataType: decimal
+		isHidden
+		lineageTag: 14e6fa7a-3046-5c64-8fd2-1a2528e143b2
+		summarizeBy: none
+		sourceColumn: cost_of_sales
+
+	column 'Sold below cost'
+		dataType: boolean
+		lineageTag: c5e3f46c-d114-54b6-b167-5e17fd49d350
+		summarizeBy: none
+		sourceColumn: Sold below cost
+
+	partition Sales = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(SqlServer, SqlDatabase),
+				    View = Source{[Schema = "gold", Item = "vw_sales"]}[Data],
+				    Columns = Table.SelectColumns(View, {"order_id", "date_key", "store_key", "product_key", "customer_key", "customer_id", "is_walk_in", "payment_method", "quantity", "net_sales", "cost_of_sales", "is_below_cost"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"order_id", type text}, {"date_key", Int64.Type}, {"store_key", Int64.Type}, {"product_key", Int64.Type}, {"customer_key", Int64.Type}, {"customer_id", type text}, {"is_walk_in", type logical}, {"payment_method", type text}, {"quantity", Int64.Type}, {"net_sales", Currency.Type}, {"cost_of_sales", Currency.Type}, {"is_below_cost", type logical}}),
+				    Names = Table.RenameColumns(Types, {{"is_walk_in", "Walk-in"}, {"payment_method", "Payment method"}, {"is_below_cost", "Sold below cost"}})
+				in
+				    Names

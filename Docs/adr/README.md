@@ -46,6 +46,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0038 | [The large-data generator builds a clean model, then adds the measured problems](0038-large-data-generator.md) | Proposed |
 | 0039 | [The benchmark replays the large dataset on a fresh database, three times, and judges the worst run](0039-benchmark-method.md) | Proposed |
 | 0040 | [Tuning at 0.5M rows: parallel rule check, set-based bronze insert, less client memory; no columnstore](0040-tuning-at-half-a-million-rows.md) | Proposed |
+| 0041 | [The Power BI model is a text project (PBIP/TMDL) over six views, with the brief's metrics as measures](0041-power-bi-model-as-text.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 

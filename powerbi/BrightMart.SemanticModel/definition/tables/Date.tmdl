@@ -1,0 +1,125 @@
+/// One row per calendar day; the model's date table.
+table Date
+	lineageTag: 1fdda9e1-b61a-5cbf-97d6-82b56c939dc3
+	dataCategory: Time
+
+	/// True from the first return date of the whole company. A stored column, not a measure: it is worked out at
+	/// refresh, before any slicer or row-level security filter can move that first date.
+	column 'In returns period' = 'Date'[date_key] >= MIN(Returns[date_key])
+		dataType: boolean
+		isHidden
+		lineageTag: 25c12d5d-6489-53cf-afc6-c13a76463c7e
+		summarizeBy: none
+
+	column date_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 689cc221-dd4b-5b64-aebd-33e54fcb6a67
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: yyyy-mm-dd
+		lineageTag: 2110f916-401f-510e-bfa6-8862b2c5f7e2
+		summarizeBy: none
+		sourceColumn: Date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: adf7c401-e346-5ae7-9777-cbfc74fac227
+		summarizeBy: none
+		sourceColumn: Year
+
+	column Quarter
+		dataType: string
+		lineageTag: 5338b0bd-dc59-5470-8fe9-e455c704f46d
+		summarizeBy: none
+		sourceColumn: Quarter
+
+	column 'Year quarter'
+		dataType: string
+		lineageTag: 1239bbf8-753c-5860-8ab0-82f84f1c7060
+		summarizeBy: none
+		sourceColumn: Year quarter
+
+	column 'Month number'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 46e0263f-be3d-5347-8012-475531d43186
+		summarizeBy: none
+		sourceColumn: Month number
+
+	column 'Month name'
+		dataType: string
+		lineageTag: 2393e854-ec00-5dec-872a-75640d22d905
+		summarizeBy: none
+		sourceColumn: Month name
+		sortByColumn: 'Month number'
+
+	column year_month
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 46f6ad4b-3278-5eab-953a-a9d15a4d46c3
+		summarizeBy: none
+		sourceColumn: year_month
+
+	column Month
+		dataType: string
+		lineageTag: 91f95b97-2a82-5ec1-aa0f-c26436b4e7a1
+		summarizeBy: none
+		sourceColumn: Month
+		sortByColumn: year_month
+
+	column 'Month start'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: bc7ff55c-eb84-5820-ab5a-7888791cba68
+		summarizeBy: none
+		sourceColumn: Month start
+
+	/// Monday of the week.
+	column 'Week start'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: e66fbbf3-82c9-578b-8587-3bacd69b65f9
+		summarizeBy: none
+		sourceColumn: Week start
+
+	column day_of_week
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 6369cf0e-9090-5285-b56c-79e0fe51bae7
+		summarizeBy: none
+		sourceColumn: day_of_week
+
+	column Weekday
+		dataType: string
+		lineageTag: 8b1f283b-07fd-56f2-93af-d7c81506871c
+		summarizeBy: none
+		sourceColumn: Weekday
+		sortByColumn: day_of_week
+
+	column Weekend
+		dataType: boolean
+		lineageTag: ded35ac2-25c0-5797-89aa-d04922057afa
+		summarizeBy: none
+		sourceColumn: Weekend
+
+	partition Date = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(SqlServer, SqlDatabase),
+				    View = Source{[Schema = "gold", Item = "vw_date"]}[Data],
+				    Columns = Table.SelectColumns(View, {"date_key", "calendar_date", "year", "quarter_name", "year_quarter", "month", "month_name", "year_month", "year_month_name", "month_start_date", "week_start_date", "day_of_week", "day_name", "is_weekend"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"date_key", Int64.Type}, {"calendar_date", type date}, {"year", Int64.Type}, {"quarter_name", type text}, {"year_quarter", type text}, {"month", Int64.Type}, {"month_name", type text}, {"year_month", Int64.Type}, {"year_month_name", type text}, {"month_start_date", type date}, {"week_start_date", type date}, {"day_of_week", Int64.Type}, {"day_name", type text}, {"is_weekend", type logical}}),
+				    Names = Table.RenameColumns(Types, {{"calendar_date", "Date"}, {"year", "Year"}, {"quarter_name", "Quarter"}, {"year_quarter", "Year quarter"}, {"month", "Month number"}, {"month_name", "Month name"}, {"year_month_name", "Month"}, {"month_start_date", "Month start"}, {"week_start_date", "Week start"}, {"day_name", "Weekday"}, {"is_weekend", "Weekend"}})
+				in
+				    Names

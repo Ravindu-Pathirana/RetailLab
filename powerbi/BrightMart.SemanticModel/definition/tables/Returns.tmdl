@@ -1,0 +1,93 @@
+/// One row per return line, dated on the return date (grain of gold.fact_returns).
+table Returns
+	lineageTag: f7806908-4f1c-51df-a01b-5ad1137813f5
+
+	/// Returned units at the original line's net price per unit, rounded to the cent. On the return date.
+	measure 'Returned value' = SUM(Returns[returned_value])
+		formatString: \$#,0.00
+		lineageTag: 60ad7786-95f3-5b1d-9c5b-75dba2bd7d7f
+
+	/// Units returned, on the return date.
+	measure 'Units returned' = SUM(Returns[quantity])
+		formatString: #,0
+		lineageTag: 14e06f98-6de8-577c-af82-b02a654a1d2c
+
+	/// Number of return lines.
+	measure 'Return lines' = COUNTROWS(Returns)
+		formatString: #,0
+		lineageTag: 66cd88c6-b064-51bb-93f9-d3d6ab54cc99
+
+	/// Units sold from the first date in the returns history. Sales cover three years, returns one.
+	measure 'Units sold in returns period' = CALCULATE([Units sold], KEEPFILTERS('Date'[In returns period] = TRUE()))
+		formatString: #,0
+		lineageTag: 0ac59bc5-9e84-5f01-850c-0a18ed24e0ed
+
+	/// Units returned / units sold, only from the first date in the returns history. 0% when nothing came back; blank before that date.
+	measure 'Return rate' = DIVIDE([Units returned] + 0, [Units sold in returns period])
+		formatString: 0.00%
+		lineageTag: 2eb4043a-910e-56fc-8cc8-eeb77d2c0029
+
+	column date_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: a764c159-b901-50ce-95f1-c7f68576db47
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column store_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 90f368fa-ac15-5235-9533-4998ab4a32aa
+		summarizeBy: none
+		sourceColumn: store_key
+
+	column product_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: c02f4961-c748-5099-aa04-78b5ae172a6f
+		summarizeBy: none
+		sourceColumn: product_key
+
+	column customer_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 3886b4ca-94d3-5073-aba5-b51f1d61b112
+		summarizeBy: none
+		sourceColumn: customer_key
+
+	column 'Return reason'
+		dataType: string
+		lineageTag: 1779c530-9d81-5bda-89a6-9473317c8ce5
+		summarizeBy: none
+		sourceColumn: Return reason
+
+	column quantity
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 26cf5693-7692-5391-840b-8d1b97b5caf6
+		summarizeBy: none
+		sourceColumn: quantity
+
+	column returned_value
+		dataType: decimal
+		isHidden
+		lineageTag: d1e4334c-f9b4-5ab1-b899-4db94858ad23
+		summarizeBy: none
+		sourceColumn: returned_value
+
+	partition Returns = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(SqlServer, SqlDatabase),
+				    View = Source{[Schema = "gold", Item = "vw_returns"]}[Data],
+				    Columns = Table.SelectColumns(View, {"date_key", "store_key", "product_key", "customer_key", "reason", "quantity", "returned_value"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"date_key", Int64.Type}, {"store_key", Int64.Type}, {"product_key", Int64.Type}, {"customer_key", Int64.Type}, {"reason", type text}, {"quantity", Int64.Type}, {"returned_value", Currency.Type}}),
+				    Names = Table.RenameColumns(Types, {{"reason", "Return reason"}})
+				in
+				    Names

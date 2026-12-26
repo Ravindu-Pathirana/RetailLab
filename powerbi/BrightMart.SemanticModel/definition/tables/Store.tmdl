@@ -1,0 +1,61 @@
+/// One row per store, current names (SCD type 1).
+table Store
+	lineageTag: d437a299-c2da-517a-8383-f50bccb8d6a7
+
+	column store_key
+		dataType: int64
+		isHidden
+		isKey
+		formatString: 0
+		lineageTag: 281464a8-16b2-52df-8fc2-3fac75846b31
+		summarizeBy: none
+		sourceColumn: store_key
+
+	column 'Store code'
+		dataType: string
+		lineageTag: ba711f7f-cd58-5334-8f59-3eb89a332d8d
+		summarizeBy: none
+		sourceColumn: Store code
+
+	column Store
+		dataType: string
+		lineageTag: fd7fc317-fd9f-568f-b2d9-30974b1707f0
+		summarizeBy: none
+		sourceColumn: Store
+
+	column City
+		dataType: string
+		lineageTag: 8991cc68-34a8-5cab-b95e-8971defe910b
+		summarizeBy: none
+		sourceColumn: City
+
+	column State
+		dataType: string
+		lineageTag: aac270a0-1cb4-59e4-9131-240e20ecd826
+		summarizeBy: none
+		sourceColumn: State
+
+	column Region
+		dataType: string
+		lineageTag: 13d88327-fa27-5540-8a90-e41b4e639e33
+		summarizeBy: none
+		sourceColumn: Region
+
+	column 'Open date'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: eea34e2e-9a6e-5145-a987-2602ded2db22
+		summarizeBy: none
+		sourceColumn: Open date
+
+	partition Store = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(SqlServer, SqlDatabase),
+				    View = Source{[Schema = "gold", Item = "vw_store"]}[Data],
+				    Columns = Table.SelectColumns(View, {"store_key", "store_code", "store_name", "city", "state", "region", "open_date"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"store_key", Int64.Type}, {"store_code", type text}, {"store_name", type text}, {"city", type text}, {"state", type text}, {"region", type text}, {"open_date", type date}}),
+				    Names = Table.RenameColumns(Types, {{"store_code", "Store code"}, {"store_name", "Store"}, {"city", "City"}, {"state", "State"}, {"region", "Region"}, {"open_date", "Open date"}})
+				in
+				    Names
