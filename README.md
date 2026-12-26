@@ -300,6 +300,9 @@ e-mails are off during the benchmark. The baseline before tuning is in
 The history load is faster in its bronze (23.8 -> 15.8 s) and silver (43.9 -> 29.0 s) steps; the worst
 runs on both sides are the laptop (memory, disk), see ADR 0040. The benchmark also records the page faults
 of its own Python process during the history load, to tell a paging client from a waiting server.
+The full write-up, with the laptop's CPU, memory and disk, is the
+[performance report](Docs/performance_report.md): its tables are generated from `Docs/performance/*.json`
+by `python scripts\perf_report.py` (`--check` in CI keeps them equal).
 
 ## Configuration
 
