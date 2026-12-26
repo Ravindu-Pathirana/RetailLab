@@ -15,11 +15,13 @@ from brightmart import alerts
 from brightmart.config import REPO_ROOT, load_settings
 
 CONFIG_PY = REPO_ROOT / "src" / "brightmart" / "config.py"
+# the settings module, plus the scripts that read a setting of their own (the benchmark's database)
+CODE_READING_SETTINGS = [CONFIG_PY, *sorted((REPO_ROOT / "scripts").glob("*.py"))]
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 
 
 def _keys_read_by_code() -> set[str]:
-    text = CONFIG_PY.read_text(encoding="utf-8")
+    text = "\n".join(p.read_text(encoding="utf-8") for p in CODE_READING_SETTINGS)
     return set(re.findall(r'(?:getenv|_required)\(\s*"([A-Z0-9_]+)"', text))
 
 
