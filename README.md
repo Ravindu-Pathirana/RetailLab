@@ -28,7 +28,7 @@ RetailLab\
 ├── scripts\                 build_database.ps1, run_pipeline.ps1 (Agent job), data generator
 ├── tests\                   unit tests (run in CI) and e2e tests (need a test database)
 ├── docs\                    ADRs and the other written deliverables
-├── powerbi\                 the .pbix report
+├── powerbi\                 the Power BI project (model and report as text), see powerbi\README.md
 ├── data\                    local data root, git-ignored (Landing, Archive, Rejected)
 └── .github\workflows\       CI: lint + unit tests on every push and pull request
 ```

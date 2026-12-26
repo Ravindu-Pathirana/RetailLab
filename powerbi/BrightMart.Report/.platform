@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "BrightMart"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "6eae61be-df70-57a7-954f-345d48723577"
+  }
+}

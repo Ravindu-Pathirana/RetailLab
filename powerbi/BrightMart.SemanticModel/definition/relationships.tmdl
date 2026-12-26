@@ -1,0 +1,31 @@
+relationship 37ea66ee-c5a8-53c0-9fc5-ca3983939999
+	fromColumn: Sales.date_key
+	toColumn: Date.date_key
+
+relationship 115837c3-8488-5a32-bedb-33546b577385
+	fromColumn: Sales.store_key
+	toColumn: Store.store_key
+
+relationship 2941630b-c3c8-5120-9d0a-29a9f818b1ba
+	fromColumn: Sales.product_key
+	toColumn: Product.product_key
+
+relationship 6a93a21a-c1e8-51f3-8aba-df3e9e5e23a6
+	fromColumn: Sales.customer_key
+	toColumn: Customer.customer_key
+
+relationship 64214648-b136-5b33-bb15-1db294a86b60
+	fromColumn: Returns.date_key
+	toColumn: Date.date_key
+
+relationship 30746972-ed60-580d-8e3f-598202d28072
+	fromColumn: Returns.store_key
+	toColumn: Store.store_key
+
+relationship 5740da79-9478-5319-8560-0348cc05e52e
+	fromColumn: Returns.product_key
+	toColumn: Product.product_key
+
+relationship bd8df9d5-ea26-57ba-b200-6f1cefe346b2
+	fromColumn: Returns.customer_key
+	toColumn: Customer.customer_key

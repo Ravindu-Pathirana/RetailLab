@@ -1,0 +1,11 @@
+/// SQL Server instance. Change it in Transform data > Edit parameters, not in the queries.
+expression SqlServer = "localhost" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 4e3cceda-5a4c-5e43-a641-e86dfdb94488
+
+	annotation PBI_ResultType = Text
+
+/// Warehouse database.
+expression SqlDatabase = "RetailDW" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 894760c2-c07f-5551-86ef-3ff999516cf5
+
+	annotation PBI_ResultType = Text
