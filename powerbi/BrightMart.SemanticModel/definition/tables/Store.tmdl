@@ -2,6 +2,11 @@
 table Store
 	lineageTag: d437a299-c2da-517a-8383-f50bccb8d6a7
 
+	/// First opening date of the selected stores.
+	measure 'Opening date' = MIN(Store[Open date])
+		formatString: yyyy-mm-dd
+		lineageTag: f3b79298-170f-54d7-a90f-c02955a8e529
+
 	column store_key
 		dataType: int64
 		isHidden
@@ -48,6 +53,8 @@ table Store
 		summarizeBy: none
 		sourceColumn: Open date
 
+		annotation UnderlyingDateTimeDataType = Date
+
 	partition Store = m
 		mode: import
 		source =
@@ -59,3 +66,4 @@ table Store
 				    Names = Table.RenameColumns(Types, {{"store_code", "Store code"}, {"store_name", "Store"}, {"city", "City"}, {"state", "State"}, {"region", "Region"}, {"open_date", "Open date"}})
 				in
 				    Names
+

@@ -1,0 +1,74 @@
+/// One row per file and rule that found bad rows. Not joined to the star.
+table 'Rejected rows'
+	lineageTag: 03965226-b6c9-5ea1-b9e9-71ad30a1cc6c
+
+	/// Rows that broke the rule. A row that breaks two rules is in both, so rules do not add up to rows.
+	measure 'Rows found' = SUM('Rejected rows'[rows_found])
+		formatString: #,0
+		lineageTag: 8cd9a40f-302d-5f9b-a717-647cb53076b8
+
+	column 'Business date'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 1e91cec6-ef68-5d24-b3e7-503f1c7e02e5
+		summarizeBy: none
+		sourceColumn: Business date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Source
+		dataType: string
+		lineageTag: a5374f8e-ebe3-59f7-8305-595c74e5d3cb
+		summarizeBy: none
+		sourceColumn: Source
+
+	column File
+		dataType: string
+		lineageTag: fd8fa278-4698-585d-9f44-fd6b6d64ee6f
+		summarizeBy: none
+		sourceColumn: File
+
+	column Severity
+		dataType: string
+		lineageTag: ae2aa4ff-90b9-5c23-95d3-e6fa5e17330c
+		summarizeBy: none
+		sourceColumn: Severity
+
+	column Rule
+		dataType: string
+		lineageTag: c6b6549c-4edc-5db2-8473-87b9d9bd9a1d
+		summarizeBy: none
+		sourceColumn: Rule
+
+	column 'What the rule checks'
+		dataType: string
+		lineageTag: d55882fd-2114-5f5b-94d3-d5a862b298e7
+		summarizeBy: none
+		sourceColumn: What the rule checks
+
+	column rows_found
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 4230532f-5ff3-5a53-9ab7-3e08931b8528
+		summarizeBy: none
+		sourceColumn: rows_found
+
+	column 'Example value'
+		dataType: string
+		lineageTag: 587fd8ea-b133-52bd-b290-0b06e48beef4
+		summarizeBy: none
+		sourceColumn: Example value
+
+	partition 'Rejected rows' = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(SqlServer, SqlDatabase),
+				    View = Source{[Schema = "gold", Item = "vw_rejected_rows"]}[Data],
+				    Columns = Table.SelectColumns(View, {"landing_date", "source_name", "file_name", "severity", "rule_code", "rule_description", "rows_found", "example_bad_value"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"landing_date", type date}, {"source_name", type text}, {"file_name", type text}, {"severity", type text}, {"rule_code", type text}, {"rule_description", type text}, {"rows_found", Int64.Type}, {"example_bad_value", type text}}),
+				    Names = Table.RenameColumns(Types, {{"landing_date", "Business date"}, {"source_name", "Source"}, {"file_name", "File"}, {"severity", "Severity"}, {"rule_code", "Rule"}, {"rule_description", "What the rule checks"}, {"example_bad_value", "Example value"}})
+				in
+				    Names
+

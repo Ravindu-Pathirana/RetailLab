@@ -62,6 +62,21 @@ table Sales
 		formatString: #,0
 		lineageTag: 3d1496d1-a714-59fc-a381-238fff0c6dbf
 
+	/// Net sales of the days that have the same day a year earlier in the sales history.
+	measure 'Net sales comparable' = CALCULATE([Net sales], KEEPFILTERS('Date'[Has last year] = TRUE()))
+		formatString: \$#,0.00
+		lineageTag: 28e4cd9b-e35d-528e-b2a9-5e4e8b494e49
+
+	/// Net sales of the same days one year earlier, for the days of 'Net sales comparable' only: 4 days of December against 4 days.
+	measure 'Net sales last year' = CALCULATE([Net sales], CALCULATETABLE(SAMEPERIODLASTYEAR('Date'[Date]), KEEPFILTERS('Date'[Has last year] = TRUE())))
+		formatString: \$#,0.00
+		lineageTag: 717db7cc-9e5a-54e6-bfa7-40d9dbd10332
+
+	/// Growth over the same days last year. Blank when there is nothing to compare with (the first year, a new store).
+	measure 'Net sales YoY %' = DIVIDE([Net sales comparable] - [Net sales last year], [Net sales last year])
+		formatString: +0.0%;-0.0%;0.0%
+		lineageTag: 9edc7b0c-e3b3-5243-9210-9f17af612a71
+
 	column order_id
 		dataType: string
 		isHidden
@@ -109,7 +124,7 @@ table Sales
 		summarizeBy: none
 		sourceColumn: customer_id
 
-	column 'Walk-in'
+	column Walk-in
 		dataType: boolean
 		lineageTag: 57d58728-418b-5609-b590-def02e6b7a09
 		summarizeBy: none
@@ -162,3 +177,4 @@ table Sales
 				    Names = Table.RenameColumns(Types, {{"is_walk_in", "Walk-in"}, {"payment_method", "Payment method"}, {"is_below_cost", "Sold below cost"}})
 				in
 				    Names
+

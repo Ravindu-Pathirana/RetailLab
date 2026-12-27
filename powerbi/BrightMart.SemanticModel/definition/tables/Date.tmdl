@@ -11,6 +11,14 @@ table Date
 		lineageTag: 25c12d5d-6489-53cf-afc6-c13a76463c7e
 		summarizeBy: none
 
+	/// True for the days that can be compared with the year before: from one year after the first sale of the whole
+	/// company to the last sale. Worked out at refresh, like 'In returns period'.
+	column 'Has last year' = 'Date'[date_key] <= MAX(Sales[date_key]) && 'Date'[Date] >= EDATE(LOOKUPVALUE('Date'[Date], 'Date'[date_key], MIN(Sales[date_key])), 12)
+		dataType: boolean
+		isHidden
+		lineageTag: 2c6e58fc-a56f-5158-85d7-5412a793826f
+		summarizeBy: none
+
 	column date_key
 		dataType: int64
 		isHidden
@@ -26,6 +34,8 @@ table Date
 		lineageTag: 2110f916-401f-510e-bfa6-8862b2c5f7e2
 		summarizeBy: none
 		sourceColumn: Date
+
+		annotation UnderlyingDateTimeDataType = Date
 
 	column Year
 		dataType: int64
@@ -83,6 +93,8 @@ table Date
 		summarizeBy: none
 		sourceColumn: Month start
 
+		annotation UnderlyingDateTimeDataType = Date
+
 	/// Monday of the week.
 	column 'Week start'
 		dataType: dateTime
@@ -90,6 +102,8 @@ table Date
 		lineageTag: e66fbbf3-82c9-578b-8587-3bacd69b65f9
 		summarizeBy: none
 		sourceColumn: Week start
+
+		annotation UnderlyingDateTimeDataType = Date
 
 	column day_of_week
 		dataType: int64
@@ -123,3 +137,4 @@ table Date
 				    Names = Table.RenameColumns(Types, {{"calendar_date", "Date"}, {"year", "Year"}, {"quarter_name", "Quarter"}, {"year_quarter", "Year quarter"}, {"month", "Month number"}, {"month_name", "Month name"}, {"year_month_name", "Month"}, {"month_start_date", "Month start"}, {"week_start_date", "Week start"}, {"day_name", "Weekday"}, {"is_weekend", "Weekend"}})
 				in
 				    Names
+

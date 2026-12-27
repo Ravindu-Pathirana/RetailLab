@@ -1,0 +1,79 @@
+/// One row per file that arrived. Not joined to the star.
+table Files
+	lineageTag: 68b53985-e337-5b96-9556-d8804bce7c9a
+
+	/// Files that arrived.
+	measure 'Files received' = COUNTROWS(Files)
+		formatString: #,0
+		lineageTag: 042ea1b7-eca9-5361-9247-678f44322dab
+
+	/// Files rejected (name, unreadable, columns) or failed. A skipped copy of a loaded file is not counted.
+	measure 'Files not loaded' = COUNTROWS(FILTER(Files, Files[File status] IN {"REJECTED", "FAILED"})) + 0
+		formatString: #,0
+		lineageTag: 53b24b3f-6117-583c-b911-af7d722f94fe
+
+	/// Rows read from the file.
+	measure 'Rows in file' = SUM(Files[rows_read])
+		formatString: #,0
+		lineageTag: 9f2f8804-9b76-5200-9f5b-8bf6e3281016
+
+	column Source
+		dataType: string
+		lineageTag: 3cd55996-afaa-5a2b-b067-3da63aa43f51
+		summarizeBy: none
+		sourceColumn: Source
+
+	column File
+		dataType: string
+		lineageTag: 9e2e7c9f-7895-552b-a7a7-460928b185b6
+		summarizeBy: none
+		sourceColumn: File
+
+	column 'Business date'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: cacd7c12-b362-536a-a113-fab40c647b5d
+		summarizeBy: none
+		sourceColumn: Business date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'File status'
+		dataType: string
+		lineageTag: 2d2e5540-ed0a-589a-a556-dd977b58bb55
+		summarizeBy: none
+		sourceColumn: File status
+
+	column rows_read
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 915868bb-6a77-5b2e-8a4b-45d1d2ba4dc8
+		summarizeBy: none
+		sourceColumn: rows_read
+
+	column Reason
+		dataType: string
+		lineageTag: 901fd0f6-4137-5d3c-ac84-4116466c40f5
+		summarizeBy: none
+		sourceColumn: Reason
+
+	column 'Processed at'
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn
+		lineageTag: 53860c9a-cce0-5bdb-9b95-725516109747
+		summarizeBy: none
+		sourceColumn: Processed at
+
+	partition Files = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(SqlServer, SqlDatabase),
+				    View = Source{[Schema = "gold", Item = "vw_file_arrival"]}[Data],
+				    Columns = Table.SelectColumns(View, {"source_name", "file_name", "landing_date", "status", "rows_read", "reject_reason", "processed_at"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"source_name", type text}, {"file_name", type text}, {"landing_date", type date}, {"status", type text}, {"rows_read", Int64.Type}, {"reject_reason", type text}, {"processed_at", type datetime}}),
+				    Names = Table.RenameColumns(Types, {{"source_name", "Source"}, {"file_name", "File"}, {"landing_date", "Business date"}, {"status", "File status"}, {"reject_reason", "Reason"}, {"processed_at", "Processed at"}})
+				in
+				    Names
+

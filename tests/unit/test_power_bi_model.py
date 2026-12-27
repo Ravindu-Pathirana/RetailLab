@@ -16,7 +16,7 @@ from tests.unit.test_reporting_views import REPO, _documented
 DEFINITION = REPO / "powerbi" / "BrightMart.SemanticModel" / "definition"
 TABLES = {p.stem: p.read_text(encoding="utf-8-sig") for p in sorted((DEFINITION / "tables").glob("*.tmdl"))}
 MODEL = (DEFINITION / "model.tmdl").read_text(encoding="utf-8-sig")
-NAME = r"(?:'([^']+)'|(\w+))"  # TMDL quotes a name that has a space
+NAME = r"(?:'([^']+)'|(\S+))"  # TMDL quotes a name that has a space
 
 
 def _names(kind: str, text: str) -> list[str]:
@@ -32,14 +32,25 @@ def _query(text: str) -> tuple[str, list[str], list[str], dict[str, str]]:
     return f"gold.{view}", selected, typed, renames
 
 
-def test_the_model_is_the_star_and_nothing_else():
-    assert set(TABLES) == {"Sales", "Returns", "Date", "Store", "Product", "Customer"}
+STAR = {"Sales", "Returns", "Date", "Store", "Product", "Customer"}
+HEALTH = {  # Task 47: "can we trust today's numbers"
+    "Pipeline runs": "gold.vw_pipeline_run",
+    "Data quality": "gold.vw_dq_score",
+    "Files": "gold.vw_file_arrival",
+    "Rejected rows": "gold.vw_rejected_rows",
+}
+
+
+def test_the_model_is_the_star_and_the_health_tables():
+    assert set(TABLES) == STAR | set(HEALTH)
+    listed = {a or b for a, b in re.findall(rf"^ref table {NAME}$", MODEL, flags=re.M)}
+    assert listed == set(TABLES)
 
 
 @pytest.mark.parametrize("table", TABLES)
 def test_a_table_imports_documented_columns_of_one_view(table):
     view, selected, typed, renames = _query(TABLES[table])
-    assert view == f"gold.vw_{table.lower()}"
+    assert view == HEALTH.get(table, f"gold.vw_{table.lower()}")
     assert set(selected) <= set(_documented()[view])
     assert typed == selected, "every column gets a type, or money would arrive as a floating-point number"
     in_model = re.findall(r"^\t\tsourceColumn: (.+)$", TABLES[table], flags=re.M)
@@ -93,7 +104,13 @@ def test_the_measures_of_the_brief_are_there_with_description_and_format():
         "Return rate",
         "Walk-in share",
         "Loyalty customers",
+        "Net sales last year",
+        "Net sales YoY %",
+        "Data-quality score",
+        "Last successful load",
     }
     for name, (description, body) in measures.items():
         assert description, f"{name}: no /// description"
-        assert "formatString:" in body, f"{name}: no format"
+        assert "formatString:" in body or name == "Latest run status", (
+            f"{name}: no format"
+        )  # that one is text
