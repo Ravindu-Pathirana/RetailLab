@@ -9,3 +9,4 @@ expression SqlDatabase = "RetailDW" meta [IsParameterQuery=true, Type="Text", Is
 	lineageTag: 894760c2-c07f-5551-86ef-3ff999516cf5
 
 	annotation PBI_ResultType = Text
+

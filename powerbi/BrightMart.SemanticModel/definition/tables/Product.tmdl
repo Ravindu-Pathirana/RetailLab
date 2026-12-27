@@ -69,12 +69,16 @@ table Product
 		summarizeBy: none
 		sourceColumn: Product valid from
 
+		annotation UnderlyingDateTimeDataType = Date
+
 	column 'Product valid to'
 		dataType: dateTime
 		formatString: yyyy-mm-dd
 		lineageTag: 132e33a2-cbca-5e65-978a-c9c81ee8701d
 		summarizeBy: none
 		sourceColumn: Product valid to
+
+		annotation UnderlyingDateTimeDataType = Date
 
 	column 'Current product version'
 		dataType: boolean
@@ -93,3 +97,4 @@ table Product
 				    Names = Table.RenameColumns(Types, {{"sku", "SKU"}, {"version_number", "Product version"}, {"product_name", "Product"}, {"category_name", "Category"}, {"department", "Department"}, {"unit_cost", "Unit cost"}, {"list_price", "List price"}, {"is_active", "Active product"}, {"valid_from", "Product valid from"}, {"valid_to", "Product valid to"}, {"is_current", "Current product version"}})
 				in
 				    Names
+

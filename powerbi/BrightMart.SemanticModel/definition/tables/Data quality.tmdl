@@ -1,0 +1,98 @@
+/// One row per source per run. The measures read each source's most recent score. Not joined to the star.
+table 'Data quality'
+	lineageTag: 4829b08c-e8e7-59ee-8ff3-09c6ed2034f8
+
+	/// The source's most recent score, 0 to 1; over several sources the lowest one.
+	measure 'Data-quality score' = CALCULATE(MIN('Data quality'[score]), KEEPFILTERS('Data quality'[Latest score] = TRUE()))
+		formatString: 0.0000
+		lineageTag: 27331159-29bb-59ca-bc1a-004598a71eb1
+
+	/// Below this score an alert is sent.
+	measure 'Score limit' = CALCULATE(MIN('Data quality'[threshold]), KEEPFILTERS('Data quality'[Latest score] = TRUE()))
+		formatString: 0.00
+		lineageTag: 1f87da8b-b3a1-5a73-9638-b97e63950f58
+
+	/// Rows received with the source's most recent score.
+	measure 'Rows checked' = CALCULATE(SUM('Data quality'[rows_checked]), KEEPFILTERS('Data quality'[Latest score] = TRUE()))
+		formatString: #,0
+		lineageTag: 391329a8-1b15-5b22-9721-dd2d4d38d243
+
+	/// Rows of that delivery that were not loaded; a row that broke two rules counts once.
+	measure 'Rows rejected' = CALCULATE(SUM('Data quality'[rows_rejected]), KEEPFILTERS('Data quality'[Latest score] = TRUE()))
+		formatString: #,0
+		lineageTag: 601529d8-b457-52df-b340-235b1aac3d8f
+
+	/// Sources whose most recent score is below the limit.
+	measure 'Sources below the limit' = COUNTROWS(FILTER('Data quality', 'Data quality'[Latest score] && 'Data quality'[Below limit])) + 0
+		formatString: #,0
+		lineageTag: 039beef9-1610-5064-9081-4c24e4ce4e58
+
+	column 'Score date'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 2beae432-1022-56e4-9b3b-cfd1d99723da
+		summarizeBy: none
+		sourceColumn: Score date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Source
+		dataType: string
+		lineageTag: 74389c22-fe96-59f0-8614-95ad8d321095
+		summarizeBy: none
+		sourceColumn: Source
+
+	column rows_checked
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 96186b52-2a53-580f-aef5-c05a71b7cd1e
+		summarizeBy: none
+		sourceColumn: rows_checked
+
+	column rows_rejected
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: c7310147-512c-518c-ad6b-3a3c6df76602
+		summarizeBy: none
+		sourceColumn: rows_rejected
+
+	column score
+		dataType: decimal
+		isHidden
+		lineageTag: f7fae992-211d-5ac2-af22-7ef678c3a331
+		summarizeBy: none
+		sourceColumn: score
+
+	column threshold
+		dataType: decimal
+		isHidden
+		lineageTag: ab1c694d-e99a-574b-b16a-3797aada15f8
+		summarizeBy: none
+		sourceColumn: threshold
+
+	column 'Below limit'
+		dataType: boolean
+		lineageTag: 05f0289d-ea37-572f-86c4-b7b73ac48012
+		summarizeBy: none
+		sourceColumn: Below limit
+
+	column 'Latest score'
+		dataType: boolean
+		lineageTag: cb989875-77fe-514c-93c7-7d9a8c29e3b8
+		summarizeBy: none
+		sourceColumn: Latest score
+
+	partition 'Data quality' = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(SqlServer, SqlDatabase),
+				    View = Source{[Schema = "gold", Item = "vw_dq_score"]}[Data],
+				    Columns = Table.SelectColumns(View, {"as_of_date", "source_name", "rows_checked", "rows_rejected", "score", "threshold", "is_below_threshold", "is_latest"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"as_of_date", type date}, {"source_name", type text}, {"rows_checked", Int64.Type}, {"rows_rejected", Int64.Type}, {"score", Currency.Type}, {"threshold", Currency.Type}, {"is_below_threshold", type logical}, {"is_latest", type logical}}),
+				    Names = Table.RenameColumns(Types, {{"as_of_date", "Score date"}, {"source_name", "Source"}, {"is_below_threshold", "Below limit"}, {"is_latest", "Latest score"}})
+				in
+				    Names
+

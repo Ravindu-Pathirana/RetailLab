@@ -1,0 +1,65 @@
+/// One row per pipeline run. Not joined to the star: a store or date filter does not change it.
+table 'Pipeline runs'
+	lineageTag: 8e453350-79aa-53ea-98f3-c6b54ac20a42
+
+	/// When the last successful daily run finished.
+	measure 'Last successful load' = CALCULATE(MAX('Pipeline runs'[Finished at]), 'Pipeline runs'[Last successful run] = TRUE())
+		formatString: yyyy-mm-dd hh:nn
+		lineageTag: 25f1b664-b8c3-5b0f-a18b-bffe6908afe9
+
+	/// Business date of the last successful daily run.
+	measure 'Data loaded up to' = CALCULATE(MAX('Pipeline runs'[Business date]), 'Pipeline runs'[Last successful run] = TRUE())
+		formatString: yyyy-mm-dd
+		lineageTag: 491bc1a1-5e0d-5e2e-b605-29206a545558
+
+	/// Status of the newest run. FAILED: the data is only as new as the last successful load.
+	measure 'Latest run status' = VAR latest = MAX('Pipeline runs'[Run]) RETURN CALCULATE(MAX('Pipeline runs'[Run status]), 'Pipeline runs'[Run] = latest)
+		lineageTag: 857e6614-8540-59a1-9889-70d842fb1a83
+
+	column Run
+		dataType: int64
+		formatString: 0
+		lineageTag: b25d3f08-dcaf-514e-9347-07da3f22c03b
+		summarizeBy: none
+		sourceColumn: Run
+
+	column 'Business date'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 51e5cbff-c245-56db-a924-13ea00b0d042
+		summarizeBy: none
+		sourceColumn: Business date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Run status'
+		dataType: string
+		lineageTag: 4536796c-f5c9-5a63-9efc-b95d478e6ce3
+		summarizeBy: none
+		sourceColumn: Run status
+
+	column 'Finished at'
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn
+		lineageTag: 60bb3b0d-d5a4-5b29-a1fd-322ffea6a8b3
+		summarizeBy: none
+		sourceColumn: Finished at
+
+	column 'Last successful run'
+		dataType: boolean
+		lineageTag: b9437760-568d-5282-ac75-fb9f5b79b12c
+		summarizeBy: none
+		sourceColumn: Last successful run
+
+	partition 'Pipeline runs' = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(SqlServer, SqlDatabase),
+				    View = Source{[Schema = "gold", Item = "vw_pipeline_run"]}[Data],
+				    Columns = Table.SelectColumns(View, {"run_id", "as_of_date", "status", "finished_at", "is_last_success"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"run_id", Int64.Type}, {"as_of_date", type date}, {"status", type text}, {"finished_at", type datetime}, {"is_last_success", type logical}}),
+				    Names = Table.RenameColumns(Types, {{"run_id", "Run"}, {"as_of_date", "Business date"}, {"status", "Run status"}, {"finished_at", "Finished at"}, {"is_last_success", "Last successful run"}})
+				in
+				    Names
+

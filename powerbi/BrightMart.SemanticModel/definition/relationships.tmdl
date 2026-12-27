@@ -29,3 +29,4 @@ relationship 5740da79-9478-5319-8560-0348cc05e52e
 relationship bd8df9d5-ea26-57ba-b200-6f1cefe346b2
 	fromColumn: Returns.customer_key
 	toColumn: Customer.customer_key
+

@@ -50,12 +50,16 @@ table Customer
 		summarizeBy: none
 		sourceColumn: Customer valid from
 
+		annotation UnderlyingDateTimeDataType = Date
+
 	column 'Customer valid to'
 		dataType: dateTime
 		formatString: yyyy-mm-dd
 		lineageTag: 8bc5b4ee-feeb-5f26-bd28-5cd9fdc5e8c2
 		summarizeBy: none
 		sourceColumn: Customer valid to
+
+		annotation UnderlyingDateTimeDataType = Date
 
 	column 'Current customer version'
 		dataType: boolean
@@ -74,3 +78,4 @@ table Customer
 				    Names = Table.RenameColumns(Types, {{"customer_id", "Customer ID"}, {"version_number", "Customer version"}, {"loyalty_tier", "Loyalty tier"}, {"city", "Customer city"}, {"state", "Customer state"}, {"valid_from", "Customer valid from"}, {"valid_to", "Customer valid to"}, {"is_current", "Current customer version"}})
 				in
 				    Names
+
