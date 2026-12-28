@@ -304,6 +304,16 @@ The full write-up, with the laptop's CPU, memory and disk, is the
 [performance report](Docs/performance_report.md): its tables are generated from `Docs/performance/*.json`
 by `python scripts\perf_report.py` (`--check` in CI keeps them equal).
 
+## Checking the report's numbers
+
+```powershell
+python scripts\check_report.py    # the report against SQL; exit code 1 on any difference
+```
+
+It compares net sales, order count and average order value of the Power BI model with SQL that starts from the
+cleaned source rows: in total, per year, per month, and per month and store. How to check it by eye, and the result on
+the provided data: [Docs/report_check.md](Docs/report_check.md).
+
 ## Configuration
 
 All settings come from environment variables, loaded from `.env` (see `.env.example`).

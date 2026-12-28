@@ -1,5 +1,5 @@
-"""The measures of the Power BI model and the queries behind the report pages (Tasks 46 to 50, brief 7.1, 7.3,
-7.4, 7.5 and "Metric definitions"), run for real.
+"""The measures of the Power BI model and the queries behind the report pages (Tasks 46 to 51, brief 7.1 to
+7.5 and "Metric definitions"), run for real.
 
 scripts/query_model.ps1 loads powerbi/BrightMart.SemanticModel into a private copy of the engine that ships
 with Power BI Desktop and runs the DAX queries.
@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections import Counter
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -28,6 +29,7 @@ from brightmart.config import load_settings
 from tests.e2e.conftest import copy_dataset, needs_dataset
 from tests.e2e.test_one_day import _land_fixtures, calendar_kept  # noqa: F401 (calendar_kept: a fixture)
 from tests.report_pages import pages
+from tests.unit.test_check_report import check
 
 TO_DATE = """"up to", FORMAT([Figures up to], "yyyy-mm-dd"),
     "mtd", [Net sales MTD], "mtd ly", [Net sales MTD last year], "mtd yoy", [Net sales MTD YoY %],
@@ -124,6 +126,34 @@ def test_the_measures_on_two_fixture_days(calendar_kept, test_db, env, tmp_path)
     assert found["west"] == [(0, 1)]  # sold and nothing came back: 0 %, not blank
     assert found["tiers"][-1] == ("Walk-in", Decimal("15.38"), 1)
     assert sum(row[1] for row in found["tiers"]) == Decimal("57.18")
+
+
+def test_the_check_finds_a_sale_in_the_wrong_month(calendar_kept, test_db, env, capsys):  # noqa: F811
+    """Task 51. The SQL side is worked out by hand here; then one sale line is moved to another month in gold,
+    as a loading mistake would do. The company total stays right, so only the monthly figures can show it."""
+    conn, run_ids = test_db
+    _land_fixtures(env / "Landing")
+    for day in ("2026-11-27", "2026-11-28"):
+        assert main(["run", "--as-of", day, "--trigger", "TEST"]) == 0
+        run_ids.append(conn.cursor().execute("SELECT MAX(run_id) FROM audit.etl_run").fetchone()[0])
+
+    sql = check.from_sql(conn)
+    assert sql[check.Key()] == (Decimal("57.18"), 4, Decimal("14.295"))
+    assert {key.month: tuple(f) for key, f in sql.items() if key.level == "month"} == {
+        202501: (Decimal("6.30"), 1, Decimal("6.30")),
+        202512: (Decimal("3.50"), 1, Decimal("3.50")),
+        202611: (Decimal("47.38"), 3, Decimal("15.7933")),
+    }
+
+    moved = "UPDATE gold.fact_sales SET date_key = 20261015 WHERE net_sales = 3.50"
+    assert conn.cursor().execute(moved).rowcount == 1
+    conn.commit()
+    capsys.readouterr()
+    assert check.main([]) == 1
+    printed = capsys.readouterr().out
+    assert "company: report net sales 57.18, 4 orders" in printed
+    assert "DIFFERENT 202512: report nothing; SQL net sales 3.50, 1 orders" in printed
+    assert "DIFFERENT 202610: report net sales 3.50, 1 orders, average 3.5000; SQL nothing" in printed
 
 
 def test_the_health_page_shows_failed_runs_and_missing_files(
@@ -391,6 +421,7 @@ def test_the_measures_and_the_pages_equal_sql_on_the_real_data(calendar_kept, te
         tmp_path,
         **behind,
         **_as_each_region(behind),
+        **{f"check {level}": dax for level, dax in check.DAX.items()},
         company={"dax": OWN_FIGURES, "role": "All regions"},
         **{
             f"period_{name}": f"EVALUATE CALCULATETABLE(ROW({TO_DATE}), {period})"
@@ -437,6 +468,17 @@ def test_the_measures_and_the_pages_equal_sql_on_the_real_data(calendar_kept, te
     _check_any_period(conn, found)
     _check_the_health_page(conn, found)
     _check_regions(conn, found, behind)
+
+    # Task 51: net sales, order count and average order value, worked out again from silver
+    shown = check.from_model({level: found[f"check {level}"] for level in check.DAX})
+    expected = check.from_sql(conn)
+    assert check.differences(shown, expected) == []
+    assert Counter(key.level for key in expected) == {
+        "company": 1,
+        "year": 4,
+        "month": 38,
+        "month and store": 458,
+    }
 
     assert found["totals"] == _sql(
         conn,
