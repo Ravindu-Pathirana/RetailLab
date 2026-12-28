@@ -110,5 +110,23 @@
         }
       ]
     }
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "3b0c5c852963198e8d65",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Sales"
+              }
+            },
+            "Property": "Figures up to"
+          }
+        },
+        "type": "Advanced"
+      }
+    ]
   }
 }

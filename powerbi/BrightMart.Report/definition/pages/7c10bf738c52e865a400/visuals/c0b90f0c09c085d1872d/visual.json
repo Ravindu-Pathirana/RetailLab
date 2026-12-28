@@ -3,7 +3,7 @@
   "name": "c0b90f0c09c085d1872d",
   "position": {
     "x": 24.316109422492403,
-    "y": 326.2906027761378,
+    "y": 337.50759878419456,
     "z": 7000,
     "height": 150,
     "width": 200,
@@ -110,5 +110,23 @@
         }
       ]
     }
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "e76758c0500d39728560",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Sales"
+              }
+            },
+            "Property": "Net sales MTD"
+          }
+        },
+        "type": "Advanced"
+      }
+    ]
   }
 }
