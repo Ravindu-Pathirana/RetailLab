@@ -106,6 +106,13 @@ def test_the_measures_of_the_brief_are_there_with_description_and_format():
         "Loyalty customers",
         "Net sales last year",
         "Net sales YoY %",
+        "Figures up to",  # Task 48, brief 7.3
+        "Net sales MTD",
+        "Net sales MTD last year",
+        "Net sales MTD YoY %",
+        "Net sales YTD",
+        "Net sales YTD last year",
+        "Net sales YTD YoY %",
         "Data-quality score",
         "Last successful load",
     }

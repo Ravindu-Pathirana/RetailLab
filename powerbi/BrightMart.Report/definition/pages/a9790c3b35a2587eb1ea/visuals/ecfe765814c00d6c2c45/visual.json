@@ -255,6 +255,20 @@
           ]
         },
         "howCreated": "User"
+      },
+      {
+        "name": "ac4e318d9b758bb6730a",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Store"
+              }
+            },
+            "Property": "Region"
+          }
+        },
+        "type": "Categorical"
       }
     ]
   }

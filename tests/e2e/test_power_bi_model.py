@@ -1,5 +1,5 @@
-"""The measures of the Power BI model and the queries behind the report pages (Tasks 46 and 47, brief 7.1 and
-"Metric definitions"), run for real.
+"""The measures of the Power BI model and the queries behind the report pages (Tasks 46 to 48, brief 7.1, 7.3
+and "Metric definitions"), run for real.
 
 scripts/query_model.ps1 loads powerbi/BrightMart.SemanticModel into a private copy of the engine that ships
 with Power BI Desktop and runs the DAX queries.
@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -29,6 +29,9 @@ from tests.e2e.conftest import copy_dataset, needs_dataset
 from tests.e2e.test_one_day import _land_fixtures, calendar_kept  # noqa: F401 (calendar_kept: a fixture)
 from tests.report_pages import pages
 
+TO_DATE = """"up to", FORMAT([Figures up to], "yyyy-mm-dd"),
+    "mtd", [Net sales MTD], "mtd ly", [Net sales MTD last year], "mtd yoy", [Net sales MTD YoY %],
+    "ytd", [Net sales YTD], "ytd ly", [Net sales YTD last year], "ytd yoy", [Net sales YTD YoY %]"""
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "query_model.ps1"
 DESKTOP = Path(os.environ.get("ProgramFiles", "")) / "Microsoft Power BI Desktop" / "bin" / "msmdsrv.exe"
 pytestmark = [
@@ -87,6 +90,9 @@ def test_the_measures_on_two_fixture_days(calendar_kept, test_db, env, tmp_path)
                 Store[Region] = "West")""",
         last_year="""EVALUATE ROW("comparable", [Net sales comparable], "last year", [Net sales last year],
                      "2025", CALCULATE([Net sales YoY %], 'Date'[Year] = 2025))""",
+        to_date=f"EVALUATE ROW({TO_DATE})",
+        to_date_2025=f"EVALUATE CALCULATETABLE(ROW({TO_DATE}), 'Date'[Year] = 2025)",
+        to_date_2027=f"EVALUATE CALCULATETABLE(ROW({TO_DATE}), 'Date'[Year] = 2027)",
         tiers="""EVALUATE SUMMARIZECOLUMNS(Customer[Loyalty tier], "net", [Net sales],
                  "walk-in", [Walk-in share]) ORDER BY Customer[Loyalty tier]""",
     )
@@ -104,6 +110,16 @@ def test_the_measures_on_two_fixture_days(calendar_kept, test_db, env, tmp_path)
     # The first sale is on 2025-01-15, so 2026-01-15 is the first day with a year before it: 47.38 against the
     # 6.30 of 2025-01-15. The 3.50 of 2025-12 is not in it: December 2026 has not come yet.
     assert found["last_year"] == [(Decimal("47.38"), Decimal("6.30"), None)]
+    # nothing chosen: the newest month and year. November 2025 had no sales; January 2025 had 6.30
+    newest = _sql(conn, "SELECT MAX(date_key) FROM gold.vw_sales")[0][0]
+    up_to, *figures, growth = found["to_date"][0]
+    assert up_to.replace("-", "") == str(newest)
+    assert figures == [Decimal("47.38"), None, None, Decimal("47.38"), Decimal("6.30")]
+    assert float(growth) == pytest.approx((47.38 - 6.30) / 6.30)
+    # 2025 ends with the 3.50 of December; 3.50 + 6.30 = 9.80 in the year; there is no 2024
+    ((up_to, *figures),) = found["to_date_2025"]
+    assert up_to == "2025-12-31" and figures == [Decimal("3.50"), None, None, Decimal("9.80"), None, None]
+    assert found["to_date_2027"][0][1:] == (None,) * 6  # no sales yet: blank, not this year's figure
     assert found["west"] == [(0, 1)]  # sold and nothing came back: 0 %, not blank
     assert found["tiers"][-1] == ("Walk-in", Decimal("15.38"), 1)
     assert sum(row[1] for row in found["tiers"]) == Decimal("57.18")
@@ -176,6 +192,79 @@ def _check_the_new_answers(conn, found: dict[str, list[tuple]]) -> None:
     assert set(found["rules"]) == set(rules)
 
 
+def _a_year_before(day: date) -> date:
+    return day.replace(year=day.year - 1, day=28 if (day.month, day.day) == (2, 29) else day.day)
+
+
+def _to_date(daily: dict[date, Decimal], first: date, last: date) -> tuple:
+    """(net sales, last year, growth) of first..last, added up day by day; only days with a year before them
+    in the data are compared. Month ends match: 28 February 2025 with 29 February 2024."""
+
+    def total(a: date, b: date) -> Decimal:
+        return sum((net for day, net in daily.items() if a <= day <= b), Decimal(0))
+
+    start = min(daily)
+    compared = max(first, start.replace(year=start.year + 1))
+    if compared > last:
+        return total(first, last), Decimal(0), 0.0
+    end = _a_year_before(last)
+    if (last + timedelta(days=1)).day == 1:
+        end = (end.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    before = total(_a_year_before(compared), end)
+    return total(first, last), before, float(total(compared, last) / before - 1) if before else 0.0
+
+
+def _check_any_period(conn, found: dict[str, list[tuple]]) -> None:
+    """Task 48: month to date and year to date, and both against last year, on every day of the history,
+    for the company and for each region."""
+    sales = _sql(
+        conn,
+        """SELECT p.region, d.calendar_date, SUM(s.net_sales) FROM gold.vw_sales AS s
+           JOIN gold.vw_date AS d ON d.date_key = s.date_key
+           JOIN gold.vw_store AS p ON p.store_key = s.store_key
+           GROUP BY p.region, d.calendar_date""",
+    )
+    company: dict[date, Decimal] = {}
+    for _, day, net in sales:
+        company[day] = company.get(day, Decimal(0)) + net
+    regions = {r: dict.fromkeys(company, Decimal(0)) for r, _, _ in sales}  # a day without sales counts as 0
+    for region, day, net in sales:
+        regions[region][day] = net
+
+    rows = [(company, *row) for row in found["each_day"]]
+    rows += [(regions[region], *row) for region, *row in found["each_region_day"]]
+    assert len(found["each_day"]) == len(company) == 1_102 and len(regions) > 1
+    wrong = []
+    for daily, key, up_to, *shown in rows:
+        day = datetime.strptime(str(key), "%Y%m%d").date()
+        month = _to_date(daily, day.replace(day=1), day)
+        year = _to_date(daily, day.replace(month=1, day=1), day)
+        same = [abs(float(a or 0) - float(b)) < 1e-4 for a, b in zip(shown, month + year, strict=True)]
+        if up_to != str(day) or not all(same):
+            wrong.append((day, shown, month + year))
+    assert wrong == []
+
+    # A period is judged by its last day with sales, whatever days are chosen in it
+    chosen = {name: found[f"period_{name}"][0] for name in PERIODS}
+    by_day = {row[1]: row[1:] for row in found["each_day"]}
+    assert chosen["everything"] == by_day["2026-12-04"]
+    assert chosen["quarter"] == by_day["2026-09-30"]
+    assert chosen["month"] == by_day["2025-06-30"]
+    assert chosen["dates"] == by_day["2025-05-20"]  # 10 February to 20 May: May so far, January to 20 May
+    assert chosen["mondays"] == by_day["2026-11-30"]
+    assert chosen["next_year"][1:] == (None,) * 6
+
+
+PERIODS = {
+    "everything": "ALL('Date')",
+    "quarter": "'Date'[Year quarter] = \"2026 Q3\"",
+    "month": "'Date'[year_month] = 202506",
+    "dates": 'DATESBETWEEN(\'Date\'[Date], dt"2025-02-10", dt"2025-05-20")',
+    "mondays": "'Date'[Weekday] = \"Monday\"",
+    "next_year": "'Date'[Year] = 2027",
+}
+
+
 @needs_dataset
 def test_the_measures_and_the_pages_equal_sql_on_the_real_data(calendar_kept, test_db, env, tmp_path):  # noqa: F811
     conn, run_ids = test_db
@@ -189,6 +278,13 @@ def test_the_measures_and_the_pages_equal_sql_on_the_real_data(calendar_kept, te
     found = _dax(
         tmp_path,
         **behind,
+        **{
+            f"period_{name}": f"EVALUATE CALCULATETABLE(ROW({TO_DATE}), {period})"
+            for name, period in PERIODS.items()
+        },
+        each_day=f"""EVALUATE FILTER(SUMMARIZECOLUMNS('Date'[date_key], {TO_DATE}), [up to] <> "")""",
+        each_region_day=f"""EVALUATE FILTER(SUMMARIZECOLUMNS(Store[Region], 'Date'[date_key], {TO_DATE}),
+                            [up to] <> "")""",
         totals="""EVALUATE ROW("net", [Net sales], "cost", [Cost of sales], "margin", [Gross margin],
                   "orders", [Order count], "units", [Units sold], "below", [Lines sold below cost],
                   "loyal", [Loyalty customers], "walk-in", [Walk-in net sales])""",
@@ -220,6 +316,7 @@ def test_the_measures_and_the_pages_equal_sql_on_the_real_data(calendar_kept, te
     # Task 47: no visual of the report is broken or empty
     assert len(behind) > 50 and [name for name in behind if not found[name]] == []
     _check_the_new_answers(conn, found)
+    _check_any_period(conn, found)
 
     assert found["totals"] == _sql(
         conn,

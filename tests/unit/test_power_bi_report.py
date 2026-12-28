@@ -1,7 +1,7 @@
-"""The report pages as text (Task 47, brief 7.1). Needs neither Power BI nor SQL Server, so it runs in CI;
-tests/e2e/test_power_bi_model.py runs the query behind every visual.
+"""The report pages as text (Tasks 47 and 48, brief 7.1 and 7.3). Needs neither Power BI nor SQL Server, so it
+runs in CI; tests/e2e/test_power_bi_model.py runs the query behind every visual.
 
-- each of the seven business questions has its page, with the fields that answer it
+- each of the seven business questions has its page, with the fields that answer it; page 8 is for any period
 - every field a visual, sort or filter uses exists in the model: a renamed measure would leave a broken visual
 - a table called "... first" is sorted that way, and no line by month hides the newest months
 - pages have one size, and visuals stay inside it and do not cover each other
@@ -29,6 +29,11 @@ ANSWERS = {
     "7 Data trust": (
         "Last successful load, Files not loaded, File status, Rule, Rows found, Data-quality score, Source"
     ),
+    "8 Sales to date": (
+        "Figures up to, Net sales, Net sales last year, Net sales YoY %, Net sales MTD, "
+        "Net sales MTD last year, Net sales MTD YoY %, "
+        "Net sales YTD, Net sales YTD last year, Net sales YTD YoY %"
+    ),
 }
 
 
@@ -36,7 +41,7 @@ def _id(visual) -> str:
     return f"{visual.page}: {visual.label}"
 
 
-def test_there_is_one_page_per_business_question():
+def test_there_is_one_page_per_business_question_and_one_for_any_period():
     assert list(REPORT_PAGES) == list(ANSWERS)
 
 
@@ -67,6 +72,11 @@ def test_a_table_called_first_is_sorted_that_way(visual):
     field, direction = visual.sorted_by[0]
     assert direction == "Descending"
     assert field.name.lower() in visual.label.lower() or field.name == "Business date"
+
+
+def test_the_sales_to_date_page_lets_the_reader_choose_any_dates():
+    slicers = [v for v in REPORT_PAGES["8 Sales to date"] if v.kind == "slicer"]
+    assert Field("Date", "Date", False) in [f for v in slicers for f in v.fields]
 
 
 def test_a_line_by_month_uses_the_date_so_that_no_month_is_hidden():

@@ -20,7 +20,7 @@ so Git shows what changed ([ADR 0041](../Docs/adr/0041-power-bi-model-as-text.md
 
 ## The pages
 
-One page per business question ([ADR 0042](../Docs/adr/0042-report-pages.md)).
+One page per business question ([ADR 0042](../Docs/adr/0042-report-pages.md)), and one to compare any period.
 
 | Page | Answers | Read it like this |
 | --- | --- | --- |
@@ -31,6 +31,7 @@ One page per business question ([ADR 0042](../Docs/adr/0042-report-pages.md)).
 | 5 Returns | Return rate by category and store, reasons, products | Blank before the returns history starts |
 | 6 Denver store | Denver since it opened, by day, category and loyalty tier, against the other stores on the same days | Fixed to 2026-11-30 and later |
 | 7 Data trust | Last load, files not loaded, rejected rows by rule, data-quality score per source | Slicers of other pages do not change it |
+| 8 Sales to date | Net sales of the chosen dates, month to date and year to date, each against last year | "Figures up to" is the last chosen day that has sales |
 
 ## The model
 
@@ -44,6 +45,9 @@ Four health tables (Pipeline runs, Data quality, Files, Rejected rows) feed page
 | Net sales last year | Net sales of the same days one year earlier, only for days that have a year before them in the data |
 | Net sales comparable | Net sales of exactly those days this year |
 | Net sales YoY % | (Comparable - last year) / last year; blank for a new store and for the first year |
+| Figures up to | The last day of the chosen period that has sales in the company; the "to date" figures end there |
+| Net sales MTD, Net sales YTD | Net sales from the 1st of that day's month, or from 1 January, to that day ([ADR 0043](../Docs/adr/0043-any-period.md)) |
+| Net sales MTD / YTD last year, YoY % | The two "last year" measures above, for those same days |
 | Cost of sales | Quantity x unit cost of the product version valid on the order date |
 | Gross margin, Gross margin % | Net sales - cost of sales; divided by net sales |
 | Lines sold below cost | Order lines with net sales lower than cost of sales |
@@ -70,7 +74,7 @@ Four health tables (Pipeline runs, Data quality, Files, Rejected rows) feed page
 - [x] Connects to `gold` views, not tables
 - [x] Measures for net sales, order count, average order value, gross margin, return rate, walk-in share
 - [x] One page or more answering each of the seven business questions
-- [ ] YoY / MTD / YTD (Task 48)
+- [x] YoY / MTD / YTD (Task 48)
 - [ ] Pipeline health page (Task 49)
 - [ ] Row-level security role per region, tested with "View as" (Task 50)
 - [ ] Storage mode justified in the main README (Task 52)

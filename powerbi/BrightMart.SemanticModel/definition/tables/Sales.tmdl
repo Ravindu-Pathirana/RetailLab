@@ -77,6 +77,41 @@ table Sales
 		formatString: +0.0%;-0.0%;0.0%
 		lineageTag: 9edc7b0c-e3b3-5243-9210-9f17af612a71
 
+	/// Last day of the chosen period that has sales data in the company: month to date and year to date end on this day.
+	measure 'Figures up to' = CALCULATE(MAX('Date'[Date]), KEEPFILTERS('Date'[In sales period] = TRUE()))
+		formatString: yyyy-mm-dd
+		lineageTag: 1d2c64d1-4c7b-43f8-92d1-b9538efde1db
+
+	/// Net sales from the first day of the month to 'Figures up to'.
+	measure 'Net sales MTD' = CALCULATE([Net sales], CALCULATETABLE(DATESMTD('Date'[Date]), KEEPFILTERS('Date'[In sales period] = TRUE())))
+		formatString: \$#,0.00
+		lineageTag: 4ee024ef-6632-408d-9930-2d9d53e124d8
+
+	/// 'Net sales last year' for the days of 'Net sales MTD'.
+	measure 'Net sales MTD last year' = CALCULATE([Net sales last year], CALCULATETABLE(DATESMTD('Date'[Date]), KEEPFILTERS('Date'[In sales period] = TRUE())))
+		formatString: \$#,0.00
+		lineageTag: 2edaf91f-9521-4a76-bf99-402d6b13926e
+
+	/// 'Net sales YoY %' for the days of 'Net sales MTD'. Blank when there is nothing to compare with.
+	measure 'Net sales MTD YoY %' = CALCULATE([Net sales YoY %], CALCULATETABLE(DATESMTD('Date'[Date]), KEEPFILTERS('Date'[In sales period] = TRUE())))
+		formatString: +0.0%;-0.0%;0.0%
+		lineageTag: eb5f1b7e-5564-44ec-bcb8-21063c41b284
+
+	/// Net sales from the first day of the year to 'Figures up to'.
+	measure 'Net sales YTD' = CALCULATE([Net sales], CALCULATETABLE(DATESYTD('Date'[Date]), KEEPFILTERS('Date'[In sales period] = TRUE())))
+		formatString: \$#,0.00
+		lineageTag: b71e49ae-cac8-443f-acee-8ae1771ea3fb
+
+	/// 'Net sales last year' for the days of 'Net sales YTD'.
+	measure 'Net sales YTD last year' = CALCULATE([Net sales last year], CALCULATETABLE(DATESYTD('Date'[Date]), KEEPFILTERS('Date'[In sales period] = TRUE())))
+		formatString: \$#,0.00
+		lineageTag: ac0f08b1-f8ec-4961-94f9-3a70949569df
+
+	/// 'Net sales YoY %' for the days of 'Net sales YTD'. Blank when there is nothing to compare with.
+	measure 'Net sales YTD YoY %' = CALCULATE([Net sales YoY %], CALCULATETABLE(DATESYTD('Date'[Date]), KEEPFILTERS('Date'[In sales period] = TRUE())))
+		formatString: +0.0%;-0.0%;0.0%
+		lineageTag: 14eb0f08-604e-4062-aea2-002ae16e785a
+
 	column order_id
 		dataType: string
 		isHidden
