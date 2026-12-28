@@ -1,7 +1,8 @@
-"""The report pages as text (Tasks 47 and 48, brief 7.1 and 7.3). Needs neither Power BI nor SQL Server, so it
-runs in CI; tests/e2e/test_power_bi_model.py runs the query behind every visual.
+"""The report pages as text (Tasks 47 to 49, brief 7.1, 7.3, 7.4). Needs neither Power BI nor SQL Server, so
+it runs in CI; tests/e2e/test_power_bi_model.py runs the query behind every visual.
 
-- each of the seven business questions has its page, with the fields that answer it; page 8 is for any period
+- each of the seven business questions has its page, with the fields that answer it; page 8 is for any period,
+  page 9 for the health of the pipeline
 - every field a visual, sort or filter uses exists in the model: a renamed measure would leave a broken visual
 - a table called "... first" is sorted that way, and no line by month hides the newest months
 - pages have one size, and visuals stay inside it and do not cover each other
@@ -34,6 +35,10 @@ ANSWERS = {
         "Net sales MTD last year, Net sales MTD YoY %, "
         "Net sales YTD, Net sales YTD last year, Net sales YTD YoY %"
     ),
+    "9 Pipeline health": (
+        "Last successful load, Failed runs, Dates still failed, Run status, Files late, Files missing, "
+        "Arrival status, Hours late, Rule, Rows rejected by rule, Score by date, Score date, Source"
+    ),
 }
 
 
@@ -41,7 +46,7 @@ def _id(visual) -> str:
     return f"{visual.page}: {visual.label}"
 
 
-def test_there_is_one_page_per_business_question_and_one_for_any_period():
+def test_there_is_one_page_per_business_question_one_for_any_period_and_one_for_the_pipeline():
     assert list(REPORT_PAGES) == list(ANSWERS)
 
 
@@ -79,10 +84,10 @@ def test_the_sales_to_date_page_lets_the_reader_choose_any_dates():
     assert Field("Date", "Date", False) in [f for v in slicers for f in v.fields]
 
 
-def test_a_line_by_month_uses_the_date_so_that_no_month_is_hidden():
+def test_a_line_uses_a_date_axis_so_that_nothing_is_hidden():
     """38 month names do not fit: Power BI scrolls and hides the newest ones. A date axis shows all."""
     for v in (v for v in DATA if v.kind == "lineChart"):
-        assert "Month start" in {f.name for f in v.fields}, _id(v)
+        assert {"Month start", "Score date"} & {f.name for f in v.fields}, _id(v)
 
 
 def test_all_pages_have_the_same_size():

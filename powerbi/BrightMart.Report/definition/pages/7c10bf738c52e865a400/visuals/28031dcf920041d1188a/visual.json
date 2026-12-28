@@ -4,9 +4,10 @@
   "position": {
     "x": 24.316109422492403,
     "y": 509.07673860911268,
-    "z": 10,
+    "z": 10000,
     "height": 150,
-    "width": 200
+    "width": 200,
+    "tabOrder": 5000
   },
   "visual": {
     "visualType": "cardVisual",
@@ -109,23 +110,5 @@
         }
       ]
     }
-  },
-  "filterConfig": {
-    "filters": [
-      {
-        "name": "a8633d2481856082511d",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Net sales YTD"
-          }
-        },
-        "type": "Advanced"
-      }
-    ]
   }
 }

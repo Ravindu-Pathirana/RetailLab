@@ -4,10 +4,10 @@
   "position": {
     "x": 236,
     "y": 68.085106382978722,
-    "z": 2,
+    "z": 2000,
     "height": 66,
     "width": 200,
-    "tabOrder": 1
+    "tabOrder": 1000
   },
   "visual": {
     "visualType": "slicer",
@@ -257,20 +257,6 @@
           ]
         },
         "howCreated": "User"
-      },
-      {
-        "name": "fc64595dcb087c36031a",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Store"
-              }
-            },
-            "Property": "Region"
-          }
-        },
-        "type": "Categorical"
       }
     ]
   }

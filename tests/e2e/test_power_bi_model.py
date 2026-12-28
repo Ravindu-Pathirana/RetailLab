@@ -1,5 +1,5 @@
-"""The measures of the Power BI model and the queries behind the report pages (Tasks 46 to 48, brief 7.1, 7.3
-and "Metric definitions"), run for real.
+"""The measures of the Power BI model and the queries behind the report pages (Tasks 46 to 49, brief 7.1, 7.3,
+7.4 and "Metric definitions"), run for real.
 
 scripts/query_model.ps1 loads powerbi/BrightMart.SemanticModel into a private copy of the engine that ships
 with Power BI Desktop and runs the DAX queries.
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from brightmart import pipeline
+from brightmart import pipeline, transform
 from brightmart.cli import main
 from brightmart.config import load_settings
 from tests.e2e.conftest import copy_dataset, needs_dataset
@@ -123,6 +123,72 @@ def test_the_measures_on_two_fixture_days(calendar_kept, test_db, env, tmp_path)
     assert found["west"] == [(0, 1)]  # sold and nothing came back: 0 %, not blank
     assert found["tiers"][-1] == ("Walk-in", Decimal("15.38"), 1)
     assert sum(row[1] for row in found["tiers"]) == Decimal("57.18")
+
+
+def test_the_health_page_shows_failed_runs_and_missing_files(
+    calendar_kept,  # noqa: F811
+    test_db,
+    env,
+    tmp_path,
+    monkeypatch,
+):
+    """Task 49. Two good days, then the 29th fails once and succeeds, and the 30th only fails. On both no file
+    came: three sources send one every day, so six are missing."""
+    conn, run_ids = test_db
+    _land_fixtures(env / "Landing")
+    real = transform._out
+
+    def dim_store_breaks(cur, proc, params, outputs):
+        if proc == "gold.usp_load_dim_store":
+            raise ConnectionError("SQL Server stopped")
+        return real(cur, proc, params, outputs)
+
+    for day, fails in (("27", False), ("28", False), ("29", True), ("29", False), ("30", True)):
+        monkeypatch.setattr(transform, "_out", dim_store_breaks if fails else real)
+        code = main(["run", "--as-of", f"2026-11-{day}", "--trigger", "TEST"])
+        run_ids.append(conn.cursor().execute("SELECT MAX(run_id) FROM audit.etl_run").fetchone()[0])
+        assert code == (pipeline.EXIT_FAILED if fails else pipeline.EXIT_OK)
+
+    found = _dax(
+        tmp_path,
+        cards="""EVALUATE ROW("failed", [Failed runs], "still", [Dates still failed],
+                 "status", [Latest run status], "up to", [Data loaded up to], "missing", [Files missing])""",
+        runs="""EVALUATE SUMMARIZECOLUMNS('Pipeline runs'[Run], 'Pipeline runs'[Business date],
+                'Pipeline runs'[Run status], 'Pipeline runs'[Summary], "steps", [Failed steps])
+                ORDER BY 'Pipeline runs'[Run]""",
+        missing="""EVALUATE CALCULATETABLE(SUMMARIZECOLUMNS('Expected files'[Business date],
+                   'Expected files'[Source], "late", [Hours late] > 24),
+                   'Expected files'[Arrival status] = "MISSING")
+                   ORDER BY 'Expected files'[Business date], 'Expected files'[Source]""",
+    )
+    assert found["cards"] == [(2, 1, "FAILED", "2026-11-29", 6)]
+    assert [(day, status) for _, day, status, *_ in found["runs"]] == [
+        ("2026-11-27", "SUCCEEDED"),
+        ("2026-11-28", "SUCCEEDED"),
+        ("2026-11-29", "FAILED"),
+        ("2026-11-29", "SUCCEEDED"),
+        ("2026-11-30", "FAILED"),
+    ]
+    *_, summary, steps = found["runs"][-1]
+    assert "gold dim_store: ConnectionError: SQL Server stopped" in summary and steps >= 1
+    assert found["missing"] == [
+        (day, source, True)
+        for day in ("2026-11-29", "2026-11-30")
+        for source in ("crm_customers", "pos_sales", "returns")
+    ]
+
+
+def _check_the_health_page(conn, found: dict[str, list[tuple]]) -> None:
+    """Task 49: failed runs, late files, rejected rows by rule and the score history equal SQL."""
+    counts = """SELECT (SELECT COUNT(*) FROM gold.vw_pipeline_run WHERE status = 'FAILED'),
+                       (SELECT COUNT(*) FROM gold.vw_expected_file WHERE is_late = 1),
+                       (SELECT COUNT(*) FROM gold.vw_expected_file WHERE is_missing = 1)"""
+    assert found["health"] == _sql(conn, counts) == [(0, 28, 0)]  # a replay: all 28 files are late
+    rules = """SELECT rule_code, SUM(rows_found) FROM gold.vw_rejected_rows WHERE severity = 'REJECT'
+               GROUP BY rule_code"""
+    assert set(found["rejects"]) == set(_sql(conn, rules)) and len(found["rejects"]) == 11
+    history = "SELECT source_name, CONVERT(char(10), as_of_date, 23), score FROM gold.vw_dq_score"
+    assert set(found["history"]) == set(_sql(conn, history)) and len(found["history"]) == 28
 
 
 def _check_the_new_answers(conn, found: dict[str, list[tuple]]) -> None:
@@ -311,12 +377,17 @@ def test_the_measures_and_the_pages_equal_sql_on_the_real_data(calendar_kept, te
                  "below", [Sources below the limit])""",
         scores="""EVALUATE SUMMARIZECOLUMNS('Data quality'[Source], "score", [Data-quality score],
                   "checked", [Rows checked], "rejected", [Rows rejected])""",
+        health="""EVALUATE ROW("failed", [Failed runs], "late", [Files late], "missing", [Files missing])""",
+        rejects="""EVALUATE SUMMARIZECOLUMNS('Rejected rows'[Rule], "n", [Rows rejected by rule])""",
+        history="""EVALUATE SUMMARIZECOLUMNS('Data quality'[Source], 'Data quality'[Score date],
+                   "score", [Score by date])""",
         rules="""EVALUATE SUMMARIZECOLUMNS('Rejected rows'[Rule], "found", [Rows found])""",
     )
     # Task 47: no visual of the report is broken or empty
     assert len(behind) > 50 and [name for name in behind if not found[name]] == []
     _check_the_new_answers(conn, found)
     _check_any_period(conn, found)
+    _check_the_health_page(conn, found)
 
     assert found["totals"] == _sql(
         conn,

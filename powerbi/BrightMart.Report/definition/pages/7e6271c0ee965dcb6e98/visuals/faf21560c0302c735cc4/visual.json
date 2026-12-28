@@ -4,10 +4,10 @@
   "position": {
     "x": 1019,
     "y": 72,
-    "z": 5,
+    "z": 5000,
     "height": 72,
     "width": 237,
-    "tabOrder": 5
+    "tabOrder": 5000
   },
   "visual": {
     "visualType": "card",
@@ -56,7 +56,7 @@
                 "color": {
                   "expr": {
                     "Literal": {
-                      "Value": "'#191919'"
+                      "Value": "'#3B67F7'"
                     }
                   }
                 }
@@ -255,20 +255,6 @@
           ]
         },
         "howCreated": "User"
-      },
-      {
-        "name": "f112356f2061b8ac49ee",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Units sold"
-          }
-        },
-        "type": "Advanced"
       }
     ]
   }

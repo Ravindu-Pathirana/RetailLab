@@ -27,6 +27,11 @@ table 'Data quality'
 		formatString: #,0
 		lineageTag: 039beef9-1610-5064-9081-4c24e4ce4e58
 
+	/// Score of the newest run of each source in the chosen dates; over several sources the lowest one. For the history.
+	measure 'Score by date' = MINX(VALUES('Data quality'[Source]), VAR newest = CALCULATE(MAX('Data quality'[run_id])) RETURN CALCULATE(MIN('Data quality'[score]), 'Data quality'[run_id] = newest))
+		formatString: 0.0000
+		lineageTag: 746e525a-15d9-47a0-af96-6fa9c90a5d2d
+
 	column 'Score date'
 		dataType: dateTime
 		formatString: yyyy-mm-dd
@@ -84,14 +89,22 @@ table 'Data quality'
 		summarizeBy: none
 		sourceColumn: Latest score
 
+	column run_id
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 8e92ed5a-5790-40d3-bbdf-c2fd22bc860b
+		summarizeBy: none
+		sourceColumn: run_id
+
 	partition 'Data quality' = m
 		mode: import
 		source =
 				let
 				    Source = Sql.Database(SqlServer, SqlDatabase),
 				    View = Source{[Schema = "gold", Item = "vw_dq_score"]}[Data],
-				    Columns = Table.SelectColumns(View, {"as_of_date", "source_name", "rows_checked", "rows_rejected", "score", "threshold", "is_below_threshold", "is_latest"}),
-				    Types = Table.TransformColumnTypes(Columns, {{"as_of_date", type date}, {"source_name", type text}, {"rows_checked", Int64.Type}, {"rows_rejected", Int64.Type}, {"score", Currency.Type}, {"threshold", Currency.Type}, {"is_below_threshold", type logical}, {"is_latest", type logical}}),
+				    Columns = Table.SelectColumns(View, {"as_of_date", "run_id", "source_name", "rows_checked", "rows_rejected", "score", "threshold", "is_below_threshold", "is_latest"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"as_of_date", type date}, {"run_id", Int64.Type}, {"source_name", type text}, {"rows_checked", Int64.Type}, {"rows_rejected", Int64.Type}, {"score", Currency.Type}, {"threshold", Currency.Type}, {"is_below_threshold", type logical}, {"is_latest", type logical}}),
 				    Names = Table.RenameColumns(Types, {{"as_of_date", "Score date"}, {"source_name", "Source"}, {"is_below_threshold", "Below limit"}, {"is_latest", "Latest score"}})
 				in
 				    Names

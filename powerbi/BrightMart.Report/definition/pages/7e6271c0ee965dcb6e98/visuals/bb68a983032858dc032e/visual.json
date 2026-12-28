@@ -4,10 +4,10 @@
   "position": {
     "x": 646.15384615384608,
     "y": 156.04395604395603,
-    "z": 7,
+    "z": 7000,
     "height": 260.43956043956041,
     "width": 609.8901098901099,
-    "tabOrder": 7
+    "tabOrder": 7000
   },
   "visual": {
     "visualType": "tableEx",
@@ -302,93 +302,5 @@
       ]
     },
     "drillFilterOtherVisuals": true
-  },
-  "filterConfig": {
-    "filters": [
-      {
-        "name": "fbd84d280659e8c44243",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Store"
-              }
-            },
-            "Property": "Store"
-          }
-        },
-        "type": "Categorical"
-      },
-      {
-        "name": "af81df58a0d797426819",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Store"
-              }
-            },
-            "Property": "Region"
-          }
-        },
-        "type": "Categorical"
-      },
-      {
-        "name": "6a5cec31128756d20b63",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Net sales"
-          }
-        },
-        "type": "Advanced"
-      },
-      {
-        "name": "f92e8964580249204d6a",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Order count"
-          }
-        },
-        "type": "Advanced"
-      },
-      {
-        "name": "2f20af5ea970b0e02e98",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Average order value"
-          }
-        },
-        "type": "Advanced"
-      },
-      {
-        "name": "989f42936a9375d22210",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Units sold"
-          }
-        },
-        "type": "Advanced"
-      }
-    ]
   }
 }

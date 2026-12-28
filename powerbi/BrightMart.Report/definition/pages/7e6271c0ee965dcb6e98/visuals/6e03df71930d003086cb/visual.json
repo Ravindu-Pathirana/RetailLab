@@ -4,10 +4,10 @@
   "position": {
     "x": 520.87912087912082,
     "y": 73.626373626373621,
-    "z": 3,
+    "z": 3000,
     "height": 72,
     "width": 237,
-    "tabOrder": 3
+    "tabOrder": 3000
   },
   "visual": {
     "visualType": "card",
@@ -56,7 +56,7 @@
                 "color": {
                   "expr": {
                     "Literal": {
-                      "Value": "'#191919'"
+                      "Value": "'#3B67F7'"
                     }
                   }
                 }
@@ -255,20 +255,6 @@
           ]
         },
         "howCreated": "User"
-      },
-      {
-        "name": "efd6d6093b915b1340b8",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Order count"
-          }
-        },
-        "type": "Advanced"
       }
     ]
   }

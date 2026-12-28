@@ -4,10 +4,10 @@
   "position": {
     "x": 24,
     "y": 428,
-    "z": 8,
+    "z": 8000,
     "height": 268,
     "width": 610,
-    "tabOrder": 8
+    "tabOrder": 8000
   },
   "visual": {
     "visualType": "clusteredBarChart",
@@ -370,34 +370,6 @@
           ]
         },
         "howCreated": "User"
-      },
-      {
-        "name": "724eaa10a8d01607114a",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Product"
-              }
-            },
-            "Property": "Category"
-          }
-        },
-        "type": "Categorical"
-      },
-      {
-        "name": "9978dfd80ea764298de2",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Net sales"
-          }
-        },
-        "type": "Advanced"
       }
     ]
   }

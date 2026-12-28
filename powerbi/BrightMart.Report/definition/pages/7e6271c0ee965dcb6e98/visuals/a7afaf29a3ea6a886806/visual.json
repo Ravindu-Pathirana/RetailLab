@@ -4,10 +4,10 @@
   "position": {
     "x": 24,
     "y": 156,
-    "z": 6,
+    "z": 6000,
     "height": 260,
     "width": 610,
-    "tabOrder": 6
+    "tabOrder": 6000
   },
   "visual": {
     "visualType": "clusteredColumnChart",
@@ -369,34 +369,6 @@
           ]
         },
         "howCreated": "User"
-      },
-      {
-        "name": "effb192364b09e488ad2",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Date"
-              }
-            },
-            "Property": "Date"
-          }
-        },
-        "type": "Categorical"
-      },
-      {
-        "name": "4ff7e9d596b21b26d1de",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Net sales"
-          }
-        },
-        "type": "Advanced"
       }
     ]
   }

@@ -4,9 +4,10 @@
   "position": {
     "x": 236.35258358662614,
     "y": 166.32218844984803,
-    "z": 5,
+    "z": 5000,
     "height": 149.78723404255319,
-    "width": 200.36474164133739
+    "width": 200.36474164133739,
+    "tabOrder": 6000
   },
   "visual": {
     "visualType": "cardVisual",
@@ -109,23 +110,5 @@
         }
       ]
     }
-  },
-  "filterConfig": {
-    "filters": [
-      {
-        "name": "06e057b82a145375aa72",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Net sales last year"
-          }
-        },
-        "type": "Advanced"
-      }
-    ]
   }
 }

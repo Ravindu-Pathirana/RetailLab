@@ -4,10 +4,10 @@
   "position": {
     "x": 971.67173252279645,
     "y": 68.085106382978722,
-    "z": 14,
+    "z": 14000,
     "height": 66.139817629179333,
     "width": 270.3951367781155,
-    "tabOrder": 3
+    "tabOrder": 3000
   },
   "visual": {
     "visualType": "cardVisual",
@@ -110,23 +110,5 @@
         }
       ]
     }
-  },
-  "filterConfig": {
-    "filters": [
-      {
-        "name": "197edaed468776074238",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Figures up to"
-          }
-        },
-        "type": "Advanced"
-      }
-    ]
   }
 }

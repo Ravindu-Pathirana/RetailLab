@@ -4,9 +4,10 @@
   "position": {
     "x": 23.533173461231016,
     "y": 166.77857713828936,
-    "z": 4,
+    "z": 4000,
     "height": 150.40767386091127,
-    "width": 200
+    "width": 200,
+    "tabOrder": 11000
   },
   "visual": {
     "visualType": "cardVisual",
@@ -184,23 +185,5 @@
         }
       ]
     }
-  },
-  "filterConfig": {
-    "filters": [
-      {
-        "name": "3b9626773b20c4e3459b",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Net sales"
-          }
-        },
-        "type": "Advanced"
-      }
-    ]
   }
 }
