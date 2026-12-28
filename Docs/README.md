@@ -2,13 +2,18 @@
 
 | Deliverable | Where |
 | --- | --- |
+| Setup, how to run, design summary | [`../README.md`](../README.md) |
 | Decision notes (at least 5) | [`adr/`](adr/) |
 | Architecture diagram | `architecture.md` (TODO) |
 | Data model (ERD) | `data_model.md` (TODO) |
-| Data dictionary, with the grain of each fact | [`data_dictionary.md`](data_dictionary.md) (the four dimensions and both facts) |
+| Data dictionary, with the grain of each fact | [`data_dictionary.md`](data_dictionary.md) (dimensions, facts and reporting views) |
 | Data-quality rules catalogue | [`dq_rules.md`](dq_rules.md) |
-| Performance report | `performance.md` (TODO: laptop CPU / RAM / disk, before and after tuning) |
+| Data-quality and reconciliation queries | [`../sql/README.md`](../sql/README.md) |
+| What happens when a step fails | [`failure_containment.md`](failure_containment.md) |
+| Performance report (laptop, before and after tuning) | [`performance_report.md`](performance_report.md) |
+| Profile of the provided data | [`data_profile.md`](data_profile.md) |
 | Power BI model and measures | [`../powerbi/README.md`](../powerbi/README.md) |
+| The report's numbers against SQL | [`report_check.md`](report_check.md) |
 | Runbook | `runbook.md` (TODO: rerun, reprocess a file, rebuild a month, what each alert means) |
 
 Final copies of documents also go to the SharePoint folder `04-Intern-Deliverables`.

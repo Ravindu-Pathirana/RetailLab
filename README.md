@@ -5,11 +5,9 @@
 Files dropped in a landing folder are validated, loaded once into SQL Server, cleaned through
 bronze, silver and gold layers, and served to a Power BI report every morning by 07:00.
 
-> Status: **one command runs a day from Landing to gold**: validate, load once, skip re-sent files,
-> archive or reject, clean into silver with the rejects kept, build the gold star schema, reconcile and
-> score every run, one run at a time, every step in the audit trail; a SQL Server Agent job runs it every
-> morning at 06:15 and e-mails an alert for a failed run, a missing file or a low data-quality score.
-> The data generator is still a stub marked `TODO(you)`.
+One command takes a day from Landing to the report's tables. Every row that is rejected is kept with the reason,
+every run is reconciled and scored, and a SQL Server Agent job does it each morning at 06:15 and e-mails when
+something is wrong. On the provided data (28 files, three years of sales) the whole load takes less than a minute.
 
 ```text
 Landing folder ──► bronze (as delivered) ──► silver (typed, clean) ──► gold (star schema) ──► Power BI
@@ -17,56 +15,160 @@ Landing folder ──► bronze (as delivered) ──► silver (typed, clean) �
       └──────────────────────────── audit (runs, files, steps, rejects, DQ) ───────────────┘
 ```
 
+**New here?** Read these three, in this order: [Setup on Windows](#setup-on-windows),
+[First run](#first-run), [Design summary](#design-summary).
+
+| Then, when you need it | |
+| --- | --- |
+| Run it | [Running the pipeline](#running-the-pipeline), [Daily job](#daily-job-sql-server-agent), [Reset the data](#reset-the-data) |
+| Watch it | [Alerts](#alerts-e-mail), [Expected files](#expected-files-the-calendar), [Checking the report's numbers](#checking-the-reports-numbers) |
+| Repair it | [When something fails](#when-something-fails), [Reprocess a file, rebuild a month](#reprocess-a-file-rebuild-a-month), [After a crash](#after-a-crash) |
+| Change it | [Configuration](#configuration), [Tests](#tests), [Pull requests](#pull-requests) |
+| Measure it | [Large dataset](#large-dataset-05-million-sales-lines), [Performance benchmark](#performance-benchmark), [Power BI storage mode](#power-bi-storage-mode) |
+
+All written documents are listed in [Docs/README.md](Docs/README.md).
+
 ## Repository layout
 
 ```text
 RetailLab\
-├── src\brightmart\          Python package: CLI, settings, contracts, ingestion
-│   └── ingest\              validate, read, load bronze, move files
-├── config\contracts\        one YAML contract per source (file pattern, required columns, keys)
+├── src\brightmart\          Python package: command line, settings, pipeline, alerts, recovery
+│   ├── ingest\              validate, read, load bronze, move files
+│   └── checks\              row counts of the files against the database
+├── config\contracts\        one YAML contract per source (file name, columns, keys, when it is due)
 ├── sql\                     database build scripts: 00_setup, audit, bronze, silver, gold
-├── scripts\                 build_database.ps1, run_pipeline.ps1 (Agent job), data generator
+├── scripts\                 set up, build the database, daily job, reset data, large data, benchmark
 ├── tests\                   unit tests (run in CI) and e2e tests (need a test database)
-├── docs\                    ADRs and the other written deliverables
+├── Docs\                    decision notes (ADRs) and the other written documents
 ├── powerbi\                 the Power BI project (model and report as text), see powerbi\README.md
-├── data\                    local data root, git-ignored (Landing, Archive, Rejected)
 └── .github\workflows\       CI: lint + unit tests on every push and pull request
+
+Local only, ignored by Git: data\ (Landing, Archive, Rejected), data_original\, .env, .venv\, logs\
 ```
 
 ## Setup on Windows
 
-Prerequisites: Python 3.11 or 3.12, Git, SQL Server 2025 Developer Edition (with SQL Server
-Agent), [ODBC Driver 18 for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server),
-`sqlcmd`, and Power BI Desktop.
+You need Python 3.11 or 3.12, Git, SQL Server 2025 Developer Edition with SQL Server Agent,
+[ODBC Driver 18 for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server),
+`sqlcmd`, and Power BI Desktop. Your Windows account must be allowed to create databases, and each database takes
+2 GB of disk from the start.
 
-In PowerShell, from the repo folder (`C:\RetailLab`):
+In PowerShell. The examples use `C:\RetailLab`. For another folder, also change `@repo` at the top of
+`scripts\create_agent_job.sql` before you install the daily job.
 
 ```powershell
-# 1. Virtual environment and dependencies
-py -3.12 -m venv .venv
+# 1. The code
+git clone https://github.com/Ravindu-Pathirana/RetailLab.git C:\RetailLab
+Set-Location C:\RetailLab
+Set-ExecutionPolicy -Scope Process Bypass     # allow the scripts, in this window only
+
+# 2. Python: virtual environment and packages
+py -3.12 -m venv .venv     # use py -3.11 -m venv .venv if Python 3.12 is not installed
 .\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
 pip install -r requirements-dev.txt
 pip install -e .
 
-# 2. Settings: copy the example and edit DATA_ROOT, SQL_SERVER, etc.
+# 3. Settings: check DATA_ROOT and SQL_SERVER. An empty SQL_USER means Windows sign-in
 Copy-Item .env.example .env
 notepad .env
 
-# 3. Data: extract BrightMart_dataset.zip so that you have
-#    C:\RetailLab\data\Landing\..., Archive\ and Rejected\   (data\ is git-ignored)
-#    then keep an untouched copy for resets (see "Reset the data" below)
-
-# 4. Database
+# 4. Databases: the warehouse, and a separate one for the end-to-end tests.
+#    Use your own names here if you changed SQL_SERVER, SQL_DATABASE or TEST_SQL_DATABASE in .env
 .\scripts\build_database.ps1 -Server localhost -Database RetailDW
+.\scripts\build_database.ps1 -Server localhost -Database RetailDW_Test
 
-# 5. Check everything is wired up
+# 5. Is everything there? Reports only, changes nothing
+.\scripts\setup_env.ps1 -CheckOnly
 pytest
-python -m brightmart run --as-of 2026-11-27 --dry-run
 ```
 
-If `Activate.ps1` is blocked, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
+Then the data: extract `BrightMart_dataset.zip` so that you have `C:\RetailLab\data\Landing\...`. Create the empty
+folders `Archive` and `Rejected` beside `Landing` if they are missing. **Before the first run**, make the untouched
+copy described in [Reset the data](#reset-the-data): a run moves the files out of `Landing`.
 
+| If you see | Then |
+| --- | --- |
+| "running scripts is disabled on this system" | Run the `Set-ExecutionPolicy` line again: it only lasts for one window |
+| "certificate chain ... not trusted" | The local server signs its own certificate. Add `-C` to `sqlcmd`; tick **Trust server certificate** in SSMS |
+| "Configuration error" | `.env` is missing, or `DATA_ROOT` in it is empty |
+| "The run could not start" | SQL Server is stopped, or `SQL_SERVER` in `.env` is wrong |
+
+## First run
+
+```powershell
+python -m brightmart run-all --dry-run     # what it would do: 8 dates, 28 files. Changes nothing
+python -m brightmart run-all               # load everything, oldest day first
+python -m brightmart check-counts          # rows in every file = rows in the database
+
+# The result, from the same server and database the pipeline just used (your settings)
+$server, $database = python -c "from brightmart.config import load_settings; s = load_settings(); print(s.sql_server); print(s.sql_database)"
+sqlcmd -S $server -E -C -I -d $database -Q "SELECT COUNT(*) AS lines, SUM(net_sales) AS net_sales FROM gold.fact_sales"
+```
+
+`-E` is Windows sign-in; if you set `SQL_USER`, use `-U <user>` instead and type the password when asked.
+
+With the provided data the last command must show **166,865** lines and net sales of **4,980,576.86**. `Landing` is
+then empty and the files are in `Archive`. Running `run-all` again finds nothing to do and changes nothing.
+
+To see the report, open `powerbi\BrightMart.pbip` in Power BI Desktop and click **Refresh**
+([powerbi/README.md](powerbi/README.md) explains the first sign-in). To run every morning, install the
+[daily job](#daily-job-sql-server-agent).
+
+## Design summary
+
+**The problem.** Files from five systems were joined by hand in Excel every Monday. Duplicates inflated sales, dates
+and codes came in many forms, and nobody knew if yesterday was included. So the design puts trust first: load each file
+once, lose no row silently, and prove that the totals agree.
+
+### One layer, one job
+
+| Layer | Holds | Why it exists |
+| --- | --- | --- |
+| Landing folder | Files not yet processed | The source teams keep their "drop a file" habit and need no database access |
+| `bronze` | Every row as delivered, all text | A bad value cannot stop a load, and everything after it can be rebuilt ([ADR 0005](Docs/adr/0005-bronze-table-design.md)) |
+| `silver` | One clean, typed row per business key | Rules, duplicates and corrections are handled in one place ([ADR 0009](Docs/adr/0009-silver-table-design.md), [0015](Docs/adr/0015-silver-load-duplicates-and-corrections.md)) |
+| `gold` | Star schema: sales, returns, date, store, product, customer | Simple and fast for Power BI, with history ([ADR 0023](Docs/adr/0023-sales-fact.md), [0024](Docs/adr/0024-returns-fact.md)) |
+| `audit` | Runs, files, steps, rejected rows, scores, alerts | Answers "what happened?" and lets a run continue where the last one stopped |
+
+Python moves files, reads them and decides the order of the steps. SQL does all the work on rows, close to the data
+([ADR 0001](Docs/adr/0001-layered-architecture.md)).
+
+### The decisions that matter most
+
+| Question | Decision | Why |
+| --- | --- | --- |
+| How is a file loaded only once? | By its content (SHA-256), not its name. Rows and the status LOADED are saved in one transaction | A copy under a new name is skipped, and a crash leaves no half-loaded file ([ADR 0003](Docs/adr/0003-idempotent-file-loading-and-audit.md)) |
+| What if a file is wrong? | Checked against its contract. A wrong name or a missing column rejects the file; an extra column is kept and logged | One bad file does not stop the others, and a source can add a column without breaking the load |
+| What if a row is wrong? | The row is rejected and kept, with the rule, the column, the value and the file. A missing city is only a warning | No row disappears silently ([ADR 0012](Docs/adr/0012-reject-rules.md), [0013](Docs/adr/0013-warning-rules.md), [rules](Docs/dq_rules.md)) |
+| Which dates are valid? | `YYYY-MM-DD`, `DD/MM/YYYY`, `YYYYMMDD`. All others are rejected | Guessing could move a sale to another month ([ADR 0011](Docs/adr/0011-date-format-rule.md)) |
+| Which version of a row wins? | The one from the latest landing date, updated in place | A corrected order line stays one row ([ADR 0015](Docs/adr/0015-silver-load-duplicates-and-corrections.md)) |
+| How is history kept? | Products and customers keep versions. Each sale points to the version valid on its order date. Stores are overwritten | Margin and loyalty tier stay as they were at the sale; a renamed store shows its new name everywhere ([ADR 0004](Docs/adr/0004-scd-type-2-for-product-and-customer.md)) |
+| A sale comes before its customer? | It gets a placeholder customer, filled in when the CRM sends the real one | The sale is kept, and no sale has to be changed later ([ADR 0022](Docs/adr/0022-customer-dimension-scd2-inferred-members.md)) |
+| A sale has no customer? | It points to one fixed "Walk-in" customer | Walk-in sales stay in every total ([ADR 0025](Docs/adr/0025-walk-in-member.md)) |
+| How is a daily run fast? | The sales and returns facts read only the silver rows that are newer than their last load | A day takes seconds, not a full reload ([ADR 0026](Docs/adr/0026-incremental-watermarks.md)) |
+| What if a step fails? | Only the steps that need it are skipped. The next run finishes the work, oldest day first | One problem does not cost the whole morning, and a rerun is always safe ([ADR 0033](Docs/adr/0033-failure-containment.md), [0035](Docs/adr/0035-crash-recovery.md)) |
+| Can two runs collide? | No. A lock in SQL Server lets one run in; the second stops and changes nothing | The lock goes away by itself if the process dies ([ADR 0007](Docs/adr/0007-run-lock-with-sp-getapplock.md)) |
+| How does Power BI read it? | Imported, through one simple view per table. Regional managers get a role that filters on their region | Pages are fast and the tables can change behind the views ([ADR 0030](Docs/adr/0030-reporting-views.md), [0045](Docs/adr/0045-region-roles.md), [0046](Docs/adr/0046-import-storage-mode.md)) |
+
+### How we know the numbers are right
+
+Three checks run after every load, and one more for the report:
+
+1. **Per source:** rows received = rejected + duplicates + new + updates ([ADR 0016](Docs/adr/0016-reconciliation.md)).
+   If not, the run is FAILED.
+2. **Gold against silver:** counts, quantities and amounts, to the cent, and line by line
+   ([ADR 0027](Docs/adr/0027-gold-reconciliation.md)). If not equal, the run is FAILED.
+3. **A data-quality score per source** ([ADR 0017](Docs/adr/0017-dq-score.md)). Below 0.95 an e-mail is sent, but
+   the run is not failed.
+4. **The report against SQL**, on demand: [Checking the report's numbers](#checking-the-reports-numbers).
+
+### What it does not do
+
+- **It never deletes from silver.** A stricter rule therefore needs a replay from Day 0.
+- **The report is not live.** It shows new data after a refresh, once a day.
+- **It runs on one laptop.** If the laptop is off at 06:15, the next morning's run catches up.
+
+All decisions, with the options that were not chosen: [Docs/adr/](Docs/adr/README.md).
 ## Running the pipeline
 
 ```powershell
@@ -316,15 +418,12 @@ the provided data: [Docs/report_check.md](Docs/report_check.md).
 
 ## Configuration
 
-All settings come from environment variables, loaded from `.env` (see `.env.example`).
-File contracts live in `config\contracts\`. Nothing environment-specific is hard-coded.
-See [ADR 0002](docs/adr/0002-data-root-as-setting.md).
+All settings come from environment variables, loaded from `.env`. [.env.example](.env.example) lists them all with a
+comment. File contracts live in `config\contracts\`. Folders, servers, passwords and mail addresses are never in the code.
+A real environment variable wins over `.env`, so one run can use another folder or database without an edit.
+See [ADR 0002](Docs/adr/0002-data-root-as-setting.md).
 
-## Design summary
-
-See the decision notes in [`docs/adr/`](docs/adr/). TODO: summarise the final design here.
-
-### Power BI storage mode
+## Power BI storage mode
 
 The report uses **Import**: Power BI keeps a compressed copy of the data. The other choice, DirectQuery, sends SQL to the
 warehouse for every visual. Both were measured with 0.5 million sales rows:
@@ -357,14 +456,6 @@ day this is acceptable. Closing other programs first should help.
 "Saved" is the compressed size on disk. Each visual's query ran 3 times with an empty Power BI cache, and the median counts.
 Measure again: `python scripts\measure_model.py --database RetailDW_Perf`. The decision is in
 [ADR 0046](Docs/adr/0046-import-storage-mode.md).
-
-## Testing
-
-```powershell
-pytest              # unit tests (also run in GitHub Actions)
-pytest -m e2e       # end-to-end against TEST_SQL_DATABASE
-ruff check . ; ruff format --check .
-```
 
 ## Pull requests
 
