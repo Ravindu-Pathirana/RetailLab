@@ -12,7 +12,8 @@
     are the partition's own (its Table.SelectColumns / Table.RenameColumns lines).
 
 .PARAMETER Queries
-    JSON file: { "name": "EVALUATE ...", ... }.
+    JSON file: { "name": "EVALUATE ...", ... }. A query can also be { "dax": "EVALUATE ...", "role": "North" }: it then
+    runs with that role of the model, as "View as" does in Power BI Desktop.
 
 .PARAMETER Out
     JSON file to write: { "name": [ { "column": value, ... }, ... ], ... }.
@@ -96,7 +97,7 @@ New-Item -ItemType Directory $work | Out-Null
 "@ | Out-File "$work\msmdsrv.ini" -Encoding utf8
 $engine = Start-Process "$DesktopBin\msmdsrv.exe" -ArgumentList "-c -n BrightMart$PID -s `"$work`"" -WindowStyle Hidden -PassThru
 $tom = New-Object Microsoft.AnalysisServices.Tabular.Server
-$connection = $null
+$connections = @{}  # role name -> connection; the empty name = no role, everything is visible
 try {
     $portFile = "$work\msmdsrv.port.txt"
     $deadline = (Get-Date).AddSeconds(60)
@@ -116,12 +117,17 @@ try {
     $db.Model.SaveChanges() | Out-Null
 
     # 4. The queries.
-    $connection = New-Object Microsoft.AnalysisServices.AdomdClient.AdomdConnection "Data Source=localhost:$port;Catalog=BrightMart"
-    $connection.Open()
     $results = [ordered]@{}
     foreach ($query in (Get-Content $Queries -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties) {
-        $command = $connection.CreateCommand()
-        $command.CommandText = $query.Value
+        $role = [string]$query.Value.role
+        if (-not $connections.ContainsKey($role)) {
+            $address = "Data Source=localhost:$port;Catalog=BrightMart"
+            if ($role) { $address += ";Roles=$role" }
+            $connections[$role] = New-Object Microsoft.AnalysisServices.AdomdClient.AdomdConnection $address
+            $connections[$role].Open()
+        }
+        $command = $connections[$role].CreateCommand()
+        $command.CommandText = if ($query.Value -is [string]) { $query.Value } else { $query.Value.dax }
         $reader = $command.ExecuteReader()
         $rows = New-Object Collections.ArrayList
         while ($reader.Read()) {
@@ -139,7 +145,7 @@ try {
     [IO.File]::WriteAllText($Out, (ConvertTo-Json $results -Depth 5))
 }
 finally {
-    if ($connection) { $connection.Dispose() }
+    foreach ($connection in $connections.Values) { $connection.Dispose() }
     if ($tom.Connected) { $tom.Disconnect() }
     if (-not $engine.HasExited) { Stop-Process -Id $engine.Id -Force; $engine.WaitForExit(10000) | Out-Null }
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue

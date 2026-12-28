@@ -1,0 +1,6 @@
+/// Everybody who may see the whole company. In the Power BI Service a viewer without a role sees nothing.
+role 'All regions'
+	modelPermission: read
+
+	annotation PBI_Id = 4a91ff8b91f94ccfa03968da9088abec
+

@@ -25,3 +25,9 @@ ref table Files
 ref table 'Rejected rows'
 ref table 'Expected files'
 
+ref role North
+ref role South
+ref role East
+ref role West
+ref role 'All regions'
+
