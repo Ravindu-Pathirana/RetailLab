@@ -5,6 +5,7 @@ Server, so it runs in CI; tests/e2e/test_power_bi_model.py checks what the measu
 - the server and database are parameters, never written in a query
 - the star: both facts to the four dimensions, on the key columns
 - the measures the brief defines are there, each with a description and a format
+- one role per region; nothing worked out at refresh shows figures of another region
 """
 
 import re
@@ -129,3 +130,29 @@ def test_the_measures_of_the_brief_are_there_with_description_and_format():
         assert "formatString:" in body or name == "Latest run status", (
             f"{name}: no format"
         )  # that one is text
+
+
+ROLES = {p.stem: p.read_text(encoding="utf-8-sig") for p in sorted((DEFINITION / "roles").glob("*.tmdl"))}
+
+
+def test_every_region_has_a_role_that_shows_only_that_region():
+    """Task 50, brief 7.5. The regions are those silver accepts: a new one there needs a role here."""
+    silver = (REPO / "sql" / "silver" / "200_silver_tables.sql").read_text(encoding="utf-8")
+    allowed = re.search(r"CHECK \(region COLLATE \w+ IN \(([^)]+)\)\)", silver)[1]
+    regions = set(re.findall(r"'(\w+)'", allowed))
+    assert len(regions) == 4 and set(ROLES) == regions | {"All regions"}
+    listed = {a or b for a, b in re.findall(rf"^ref role {NAME}$", MODEL, flags=re.M)}
+    assert listed == set(ROLES)
+    for name, text in ROLES.items():
+        assert "\tmodelPermission: read\n" in text
+        filters = re.findall(r"^\ttablePermission (.+)$", text, flags=re.M)
+        assert filters == ([f'Store = Store[Region] = "{name}"'] if name in regions else [])
+
+
+def test_calculated_columns_hold_no_figures_of_other_regions():
+    """A role filters every measure, but a calculated column is worked out at refresh for the whole company.
+    Those are known: they hold dates only, never an amount of another region."""
+    calculated = {
+        a or b for text in TABLES.values() for a, b in re.findall(rf"^\tcolumn {NAME} = ", text, flags=re.M)
+    }
+    assert calculated == {"In returns period", "Has last year", "In sales period"}

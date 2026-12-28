@@ -1,5 +1,5 @@
-"""The measures of the Power BI model and the queries behind the report pages (Tasks 46 to 49, brief 7.1, 7.3,
-7.4 and "Metric definitions"), run for real.
+"""The measures of the Power BI model and the queries behind the report pages (Tasks 46 to 50, brief 7.1, 7.3,
+7.4, 7.5 and "Metric definitions"), run for real.
 
 scripts/query_model.ps1 loads powerbi/BrightMart.SemanticModel into a private copy of the engine that ships
 with Power BI Desktop and runs the DAX queries.
@@ -40,8 +40,9 @@ pytestmark = [
 ]
 
 
-def _dax(tmp_path: Path, **queries: str) -> dict[str, list[tuple]]:
-    """query name -> rows, from the model loaded from the test database. Money comes back as Decimal."""
+def _dax(tmp_path: Path, **queries: str | dict) -> dict[str, list[tuple]]:
+    """query name -> rows, from the model loaded from the test database. Money comes back as Decimal.
+    A query {"dax": ..., "role": ...} runs with that role, like "View as"."""
     settings = load_settings()
     (tmp_path / "queries.json").write_text(json.dumps(queries), encoding="utf-8")
     result = subprocess.run(
@@ -189,6 +190,51 @@ def _check_the_health_page(conn, found: dict[str, list[tuple]]) -> None:
     assert set(found["rejects"]) == set(_sql(conn, rules)) and len(found["rejects"]) == 11
     history = "SELECT source_name, CONVERT(char(10), as_of_date, 23), score FROM gold.vw_dq_score"
     assert set(found["history"]) == set(_sql(conn, history)) and len(found["history"]) == 28
+
+
+REGIONS = ("North", "South", "East", "West")
+OWN_FIGURES = """EVALUATE ROW("net", [Net sales], "orders", [Order count], "units", [Units sold],
+    "returned", [Returned value], "stores", COUNTROWS(Store))"""
+# a query that tries to get round the role
+ALL_FIGURES = (
+    'EVALUATE CALCULATETABLE(ROW("net", [Net sales], "stores", COUNTROWS(Store)), ALL(Store), ALL(Sales))'
+)
+
+
+def _as_each_region(visuals: dict[str, str]) -> dict[str, dict]:
+    """Every visual of the report and the figures above, as each regional manager."""
+    queries = visuals | {"figures": OWN_FIGURES, "all": ALL_FIGURES}
+    return {f"{r} | {name}": {"dax": dax, "role": r} for r in REGIONS for name, dax in queries.items()}
+
+
+def _check_regions(conn, found: dict[str, list[tuple]], visuals: dict[str, str]) -> None:
+    """Task 50: a regional manager sees the figures of their own region, and no visual names another region or
+    one of its stores."""
+    region_of = dict(_sql(conn, "SELECT store_name, region FROM gold.vw_store"))
+    own = {
+        region: figures
+        for region, *figures in _sql(
+            conn,
+            """SELECT p.region, SUM(s.net_sales), COUNT(DISTINCT s.order_id), SUM(s.quantity),
+                      (SELECT SUM(r.returned_value) FROM gold.vw_returns AS r
+                       JOIN gold.vw_store AS q ON q.store_key = r.store_key WHERE q.region = p.region),
+                      (SELECT COUNT(*) FROM gold.vw_store AS q WHERE q.region = p.region)
+               FROM gold.vw_sales AS s JOIN gold.vw_store AS p ON p.store_key = s.store_key
+               GROUP BY p.region""",
+        )
+    }
+    assert set(own) == set(REGIONS)
+    for region in REGIONS:
+        net, *_, stores = own[region]
+        assert found[f"{region} | figures"] == [tuple(own[region])]
+        assert found[f"{region} | all"] == [(net, stores)]  # ALL() cannot lift the role's filter
+        others = {store for store, r in region_of.items() if r != region} | (set(REGIONS) - {region})
+        for name in visuals:
+            cells = {cell for row in found[f"{region} | {name}"] for cell in row if isinstance(cell, str)}
+            assert not cells & others, f"{name}, seen by {region}"
+    # nothing is lost between the regions, and "All regions" sees the whole company
+    total = tuple(sum(figures) for figures in zip(*own.values(), strict=True))
+    assert found["company"] == [total] and total[0] == Decimal("4980576.86")
 
 
 def _check_the_new_answers(conn, found: dict[str, list[tuple]]) -> None:
@@ -344,6 +390,8 @@ def test_the_measures_and_the_pages_equal_sql_on_the_real_data(calendar_kept, te
     found = _dax(
         tmp_path,
         **behind,
+        **_as_each_region(behind),
+        company={"dax": OWN_FIGURES, "role": "All regions"},
         **{
             f"period_{name}": f"EVALUATE CALCULATETABLE(ROW({TO_DATE}), {period})"
             for name, period in PERIODS.items()
@@ -388,6 +436,7 @@ def test_the_measures_and_the_pages_equal_sql_on_the_real_data(calendar_kept, te
     _check_the_new_answers(conn, found)
     _check_any_period(conn, found)
     _check_the_health_page(conn, found)
+    _check_regions(conn, found, behind)
 
     assert found["totals"] == _sql(
         conn,

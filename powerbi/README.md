@@ -35,6 +35,29 @@ the health of the pipeline ([ADR 0044](../Docs/adr/0044-pipeline-health-page.md)
 | 8 Sales to date | Net sales of the chosen dates, month to date and year to date, each against last year | "Figures up to" is the last chosen day that has sales |
 | 9 Pipeline health | Last load, failed runs, late and missing files, rejected rows by rule, score history | "Dates still failed" above 0 needs action; a replay of old days shows every file late |
 
+## Who sees what
+
+| Role | For | Sees |
+| --- | --- | --- |
+| North, South, East, West | The manager of that region | Sales, returns and stores of that region |
+| All regions | Everybody else, for example the COO | The whole company |
+
+The roles are in `BrightMart.SemanticModel/definition/roles/` ([ADR 0045](../Docs/adr/0045-region-roles.md)).
+Pages 7 and 9 are about the load of the whole company and are the same for everybody.
+
+Test a role in Power BI Desktop: **Modeling > View as**, choose one role, **OK**. **Stop viewing** ends it.
+With the provided data and no year or date chosen:
+
+| View as | Net sales | Orders | Return rate | Stores |
+| --- | --- | --- | --- | --- |
+| North | 1,278,780.61 | 19,165 | 3.75 % | 3 |
+| South | 1,161,573.06 | 17,580 | 4.03 % | 3 |
+| East | 1,219,364.72 | 18,489 | 4.18 % | 3 |
+| West | 1,320,858.47 | 19,811 | 4.28 % | 4, with Denver |
+| All regions | 4,980,576.86 | 75,045 | 4.06 % | 13 |
+
+After publishing, the people are added to the roles in the Power BI Service: the semantic model's **Security** page.
+
 ## The model
 
 Sales and Returns each join Date, Store, Product and Customer. Returns are dated on the return date.
@@ -84,5 +107,5 @@ joined to the star.
 - [x] One page or more answering each of the seven business questions
 - [x] YoY / MTD / YTD (Task 48)
 - [x] Pipeline health page (Task 49)
-- [ ] Row-level security role per region, tested with "View as" (Task 50)
+- [x] Row-level security role per region, tested with "View as" (Task 50)
 - [ ] Storage mode justified in the main README (Task 52)

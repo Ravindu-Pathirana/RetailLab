@@ -1,0 +1,8 @@
+/// The regional manager of West: only the stores, sales and returns of that region.
+role West
+	modelPermission: read
+
+	tablePermission Store = Store[Region] = "West"
+
+	annotation PBI_Id = 994fd961564f4429b2bfb754db17a117
+
