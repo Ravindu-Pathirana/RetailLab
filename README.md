@@ -72,7 +72,8 @@ pip install -e .
 Copy-Item .env.example .env
 notepad .env
 
-# 4. Databases: the warehouse, and a separate one for the end-to-end tests
+# 4. Databases: the warehouse, and a separate one for the end-to-end tests.
+#    Use your own names here if you changed SQL_SERVER, SQL_DATABASE or TEST_SQL_DATABASE in .env
 .\scripts\build_database.ps1 -Server localhost -Database RetailDW
 .\scripts\build_database.ps1 -Server localhost -Database RetailDW_Test
 
@@ -98,8 +99,13 @@ copy described in [Reset the data](#reset-the-data): a run moves the files out o
 python -m brightmart run-all --dry-run     # what it would do: 8 dates, 28 files. Changes nothing
 python -m brightmart run-all               # load everything, oldest day first
 python -m brightmart check-counts          # rows in every file = rows in the database
-sqlcmd -S localhost -E -C -I -d RetailDW -Q "SELECT COUNT(*) AS lines, SUM(net_sales) AS net_sales FROM gold.fact_sales"
+
+# The result, from the same server and database the pipeline just used (your settings)
+$server, $database = python -c "from brightmart.config import load_settings; s = load_settings(); print(s.sql_server); print(s.sql_database)"
+sqlcmd -S $server -E -C -I -d $database -Q "SELECT COUNT(*) AS lines, SUM(net_sales) AS net_sales FROM gold.fact_sales"
 ```
+
+`-E` is Windows sign-in; if you set `SQL_USER`, use `-U <user>` instead and type the password when asked.
 
 With the provided data the last command must show **166,865** lines and net sales of **4,980,576.86**. `Landing` is
 then empty and the files are in `Archive`. Running `run-all` again finds nothing to do and changes nothing.

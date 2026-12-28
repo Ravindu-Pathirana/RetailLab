@@ -73,6 +73,14 @@ def test_every_file_the_readme_names_exists():
     assert [n for n in sorted(names) if not _exists_with_this_case(REPO / n.replace("\\", "/"))] == []
 
 
+def test_the_first_run_is_checked_on_the_configured_database():
+    """run-all loads the database of .env: a query on a fixed server or name could check another one."""
+    first_run = README.split("## First run\n", 1)[1].split("\n## ", 1)[0]
+    queries = re.findall(r"^sqlcmd .+$", first_run, flags=re.M)
+    assert queries and all("-S $server " in q and "-d $database " in q for q in queries)
+    assert "load_settings" in first_run
+
+
 def test_the_env_example_lists_every_setting_as_the_readme_says():
     code = (REPO / "src" / "brightmart" / "config.py").read_text(encoding="utf-8")
     settings = set(re.findall(r'(?:getenv|_required)\("(\w+)"', code))
