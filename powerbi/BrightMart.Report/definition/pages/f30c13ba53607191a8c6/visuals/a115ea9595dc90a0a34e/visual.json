@@ -173,6 +173,19 @@
             }
           }
         }
+      ],
+      "grid": [
+        {
+          "properties": {
+            "rowPadding": {
+              "expr": {
+                "Literal": {
+                  "Value": "6D"
+                }
+              }
+            }
+          }
+        }
       ]
     },
     "visualContainerObjects": {
@@ -351,6 +364,90 @@
           ]
         },
         "howCreated": "User"
+      },
+      {
+        "name": "a2ae4f96b2204d3c688e",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Data quality"
+              }
+            },
+            "Property": "Source"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "4b8ff2f3084ba89b05ec",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Data quality"
+              }
+            },
+            "Property": "Score date"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "6bb954dd0c329856d0d9",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Data quality"
+              }
+            },
+            "Property": "Rows checked"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "5aa82c0017b5b1d32a90",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Data quality"
+              }
+            },
+            "Property": "Rows rejected"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "9857888200bdb206dd60",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Data quality"
+              }
+            },
+            "Property": "Data-quality score"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "7fe9cc4029c02d210eb2",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Data quality"
+              }
+            },
+            "Property": "Score limit"
+          }
+        },
+        "type": "Advanced"
       }
     ]
   }

@@ -1,5 +1,5 @@
-"""The measures of the Power BI model and the queries behind the report pages (Tasks 46 to 51, brief 7.1 to
-7.5 and "Metric definitions"), run for real.
+"""The measures of the Power BI model and the queries behind the report pages (Tasks 46 to 52, brief 7.1 to
+7.6 and "Metric definitions"), run for real.
 
 scripts/query_model.ps1 loads powerbi/BrightMart.SemanticModel into a private copy of the engine that ships
 with Power BI Desktop and runs the DAX queries.
@@ -30,6 +30,7 @@ from tests.e2e.conftest import copy_dataset, needs_dataset
 from tests.e2e.test_one_day import _land_fixtures, calendar_kept  # noqa: F401 (calendar_kept: a fixture)
 from tests.report_pages import pages
 from tests.unit.test_check_report import check
+from tests.unit.test_measure_model import model
 
 TO_DATE = """"up to", FORMAT([Figures up to], "yyyy-mm-dd"),
     "mtd", [Net sales MTD], "mtd ly", [Net sales MTD last year], "mtd yoy", [Net sales MTD YoY %],
@@ -154,6 +155,23 @@ def test_the_check_finds_a_sale_in_the_wrong_month(calendar_kept, test_db, env, 
     assert "company: report net sales 57.18, 4 orders" in printed
     assert "DIFFERENT 202512: report nothing; SQL net sales 3.50, 1 orders" in printed
     assert "DIFFERENT 202610: report net sales 3.50, 1 orders, average 3.5000; SQL nothing" in printed
+
+
+def test_both_storage_modes_give_the_same_answers(calendar_kept, test_db, env):  # noqa: F811
+    """Task 52: the comparison behind the choice of Import, on two small days."""
+    conn, run_ids = test_db
+    _land_fixtures(env / "Landing")
+    for day in ("2026-11-27", "2026-11-28"):
+        assert main(["run", "--as-of", day, "--trigger", "TEST"]) == 0
+        run_ids.append(conn.cursor().execute("SELECT MAX(run_id) FROM audit.etl_run").fetchone()[0])
+
+    settings = load_settings()
+    result = model.measure(settings.sql_server, settings.sql_database, refreshes=2, runs=2)
+    assert (result["sales_rows"], result["returns_rows"]) == (5, 2)
+    assert result["different_answers"] == [] and result["visuals"] > 50
+    for mode in result["modes"].values():
+        assert len(mode["refresh_seconds"]) == 2 and min(mode["refresh_seconds"]) > 0
+        assert mode["file_mb"] > 0 and len(mode["page_seconds"]) == 9
 
 
 def test_the_health_page_shows_failed_runs_and_missing_files(

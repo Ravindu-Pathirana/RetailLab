@@ -264,6 +264,20 @@
           ]
         },
         "howCreated": "User"
+      },
+      {
+        "name": "d874990d0ead5ad20c7a",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Date"
+              }
+            },
+            "Property": "Year"
+          }
+        },
+        "type": "Advanced"
       }
     ]
   }

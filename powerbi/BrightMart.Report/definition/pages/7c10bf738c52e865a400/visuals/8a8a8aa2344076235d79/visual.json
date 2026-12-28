@@ -2,8 +2,8 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.15.0/schema.json",
   "name": "8a8a8aa2344076235d79",
   "position": {
-    "x": 236,
-    "y": 326.2906027761378,
+    "x": 237.32522796352583,
+    "y": 336.53495440729483,
     "z": 8000,
     "height": 150,
     "width": 200,
@@ -110,5 +110,23 @@
         }
       ]
     }
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "46cf7018cc19946377ea",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Sales"
+              }
+            },
+            "Property": "Net sales MTD last year"
+          }
+        },
+        "type": "Advanced"
+      }
+    ]
   }
 }

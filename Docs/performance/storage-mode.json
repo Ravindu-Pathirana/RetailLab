@@ -1,0 +1,78 @@
+{
+  "measured_at": "2026-12-28T19:03:46",
+  "database": "RetailDW_Perf",
+  "machine": {
+    "python": "3.12.10",
+    "machine": "AMD64",
+    "cpu": "Intel(R) Core(TM) i5-10500H CPU @ 2.50GHz",
+    "cores": 6,
+    "logical_processors": 12,
+    "memory_gb": 7.8,
+    "os": "Microsoft Windows 11 Pro for Workstations",
+    "disks": [
+      {
+        "name": "OM3PDP3-AD NVMe KDI 256GB",
+        "media": "SSD",
+        "bus": "NVMe",
+        "size_gb": 256
+      }
+    ]
+  },
+  "visuals": 92,
+  "query_runs": 3,
+  "modes": {
+    "import": {
+      "refresh_seconds": [
+        3.93,
+        3.73,
+        3.72,
+        3.72,
+        3.62
+      ],
+      "file_mb": 9.8,
+      "engine_peak_mb": 668,
+      "page_seconds": {
+        "1 Sales trend": 0.2,
+        "2 Products and margin": 0.17,
+        "3 Orders": 0.2,
+        "4 Customers": 0.14,
+        "5 Returns": 0.19,
+        "6 Denver store": 0.13,
+        "7 Data trust": 0.11,
+        "8 Sales to date": 0.41,
+        "9 Pipeline health": 0.13
+      },
+      "slowest_page": "8 Sales to date",
+      "slowest_visual": "8 Sales to date: slicer of Date",
+      "slowest_visual_seconds": 0.19
+    },
+    "directquery": {
+      "refresh_seconds": [
+        0.63,
+        0.53,
+        0.53,
+        0.52,
+        0.55
+      ],
+      "file_mb": 0.8,
+      "engine_peak_mb": 456,
+      "page_seconds": {
+        "1 Sales trend": 1.45,
+        "2 Products and margin": 0.86,
+        "3 Orders": 1.88,
+        "4 Customers": 1.89,
+        "5 Returns": 0.78,
+        "6 Denver store": 1.72,
+        "7 Data trust": 0.13,
+        "8 Sales to date": 1.06,
+        "9 Pipeline health": 0.15
+      },
+      "slowest_page": "4 Customers",
+      "slowest_visual": "6 Denver store: clusteredColumnChart of Loyalty tier, Net sales",
+      "slowest_visual_seconds": 1.42
+    }
+  },
+  "sales_rows": 494327,
+  "returns_rows": 9688,
+  "different_answers": []
+}

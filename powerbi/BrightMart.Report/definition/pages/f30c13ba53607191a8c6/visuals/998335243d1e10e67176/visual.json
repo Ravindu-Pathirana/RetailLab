@@ -173,6 +173,19 @@
             }
           }
         }
+      ],
+      "grid": [
+        {
+          "properties": {
+            "rowPadding": {
+              "expr": {
+                "Literal": {
+                  "Value": "4D"
+                }
+              }
+            }
+          }
+        }
       ]
     },
     "visualContainerObjects": {
@@ -295,5 +308,93 @@
       ]
     },
     "drillFilterOtherVisuals": true
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "2ba6dfa8e233db7834db",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Files"
+              }
+            },
+            "Property": "Business date"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "5381bbd706dd713a6070",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Files"
+              }
+            },
+            "Property": "Source"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "641ae36ab2ee73dcbc43",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Files"
+              }
+            },
+            "Property": "File"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "d6f1a874283d65dce0b6",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Files"
+              }
+            },
+            "Property": "File status"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "75060e160045b67deb86",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Files"
+              }
+            },
+            "Property": "Rows in file"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "6c83c88de16a75d35a47",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Files"
+              }
+            },
+            "Property": "Reason"
+          }
+        },
+        "type": "Categorical"
+      }
+    ]
   }
 }

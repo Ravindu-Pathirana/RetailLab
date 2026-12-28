@@ -187,6 +187,19 @@
             }
           }
         }
+      ],
+      "grid": [
+        {
+          "properties": {
+            "rowPadding": {
+              "expr": {
+                "Literal": {
+                  "Value": "3D"
+                }
+              }
+            }
+          }
+        }
       ]
     },
     "visualContainerObjects": {
@@ -410,6 +423,104 @@
           ]
         },
         "howCreated": "User"
+      },
+      {
+        "name": "4da49456ab04493a5702",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Rejected rows"
+              }
+            },
+            "Property": "Business date"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "349a3593371dc1ad98b5",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Rejected rows"
+              }
+            },
+            "Property": "Source"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "054e0600a54b168e4571",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Rejected rows"
+              }
+            },
+            "Property": "File"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "545fb135e6a66ec6908d",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Rejected rows"
+              }
+            },
+            "Property": "Rule"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "23e429440705c77b9a8e",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Rejected rows"
+              }
+            },
+            "Property": "What the rule checks"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "9a5c04f142067ddbb001",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Rejected rows"
+              }
+            },
+            "Property": "Rows found"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "659228d4d2dced5023eb",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Rejected rows"
+              }
+            },
+            "Property": "Example value"
+          }
+        },
+        "type": "Categorical"
       }
     ]
   }
