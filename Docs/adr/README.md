@@ -51,9 +51,9 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0043 | [Month to date and year to date end on the last chosen day with sales](0043-any-period.md) | Proposed |
 | 0044 | [A pipeline-health page for operations, next to the data-trust page](0044-pipeline-health-page.md) | Proposed |
 | 0045 | [One fixed role per region, filtered on the store](0045-region-roles.md) | Proposed |
+| 0046 | [The report imports its data](0046-import-storage-mode.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
 - Late-arriving customers: inferred member vs. re-pointing facts later
 - Indexing for the 0.5M-row monthly query (columnstore vs. rowstore)
-- Power BI storage mode (Import vs. DirectQuery)

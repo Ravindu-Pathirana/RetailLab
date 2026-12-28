@@ -108,4 +108,4 @@ joined to the star.
 - [x] YoY / MTD / YTD (Task 48)
 - [x] Pipeline health page (Task 49)
 - [x] Row-level security role per region, tested with "View as" (Task 50)
-- [ ] Storage mode justified in the main README (Task 52)
+- [x] Storage mode justified in the [main README](../README.md#power-bi-storage-mode) (Task 52)

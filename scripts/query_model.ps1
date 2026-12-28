@@ -18,6 +18,20 @@
 .PARAMETER Out
     JSON file to write: { "name": [ { "column": value, ... }, ... ], ... }.
 
+.PARAMETER DirectQuery
+    Tables to leave in SQL Server instead of loading them, separated by commas: "Sales,Returns". Only to compare the
+    storage modes (scripts\measure_model.py); the report itself imports every table.
+
+.PARAMETER Timings
+    JSON file to write with what the model costs: seconds of each refresh, size of the saved model, memory of the engine,
+    seconds of each run of each query. Every run starts with an empty query cache.
+
+.PARAMETER Refreshes
+    Number of full refreshes. More than 1 is only useful with -Timings.
+
+.PARAMETER QueryRuns
+    How often each query runs. More than 1 is only useful with -Timings.
+
 .EXAMPLE
     .\scripts\query_model.ps1 -Database RetailDW_Test -Queries q.json -Out result.json
 #>
@@ -27,11 +41,16 @@ param(
     [Parameter(Mandatory)] [string] $Database,
     [Parameter(Mandatory)] [string] $Queries,
     [Parameter(Mandatory)] [string] $Out,
+    [string] $DirectQuery = '',
+    [string] $Timings = '',
+    [ValidateRange(1, 100)] [int] $Refreshes = 1,
+    [ValidateRange(1, 100)] [int] $QueryRuns = 1,
     [string] $Provider = 'MSOLEDBSQL19',
     [string] $DesktopBin = "$env:ProgramFiles\Microsoft Power BI Desktop\bin"
 )
 $ErrorActionPreference = 'Stop'
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)  # .NET ignores Set-Location
+if ($Timings) { $Timings = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Timings) }
 $repo = Split-Path -Parent $PSScriptRoot
 $definition = Join-Path $repo 'powerbi\BrightMart.SemanticModel\definition'
 if (-not (Test-Path "$DesktopBin\msmdsrv.exe")) { throw "Power BI Desktop is not installed in $DesktopBin" }
@@ -49,6 +68,8 @@ $source.ConnectionString = "Provider=$Provider;Data Source=$Server;Initial Catal
     'Integrated Security=SSPI;Use Encryption for Data=Optional;Trust Server Certificate=True'
 $source.ImpersonationMode = 'ImpersonateServiceAccount'  # the engine runs as you: Windows authentication
 $db.Model.DataSources.Add($source)
+$live = @($DirectQuery -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+foreach ($name in $live) { if (-not $db.Model.Tables.Contains($name)) { throw "No table '$name' in the model" } }
 foreach ($table in $db.Model.Tables) {
     foreach ($partition in $table.Partitions) {
         $m = $partition.Source.Expression
@@ -63,6 +84,7 @@ foreach ($table in $db.Model.Tables) {
             $name = $column.Groups[1].Value
             if ($shown.ContainsKey($name)) { "[$name] AS [$($shown[$name])]" } else { "[$name]" }
         }
+        if ($live -contains $table.Name) { $partition.Mode = 'DirectQuery' }
         $partition.Source = New-Object Microsoft.AnalysisServices.Tabular.QueryPartitionSource -Property @{
             DataSource = $source
             Query      = "SELECT $($list -join ', ') FROM [$($view.Groups[1].Value)].[$($view.Groups[2].Value)]"
@@ -113,11 +135,24 @@ try {
     $tom.Connect("Data Source=localhost:$port")
     $tom.Databases.Add($db) | Out-Null
     $db.Update('ExpandFull')
-    $db.Model.RequestRefresh('Full')
-    $db.Model.SaveChanges() | Out-Null
+    $refreshSeconds = @(foreach ($n in 1..$Refreshes) {
+        $db.Model.RequestRefresh('Full')
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $db.Model.SaveChanges() | Out-Null
+        $watch.Elapsed.TotalSeconds
+    })
+    if ($Timings) {
+        $engine.Refresh()
+        $peak = $engine.PeakWorkingSet64
+        $db.Backup("$work\model.abf", $true)  # compressed, the way Power BI Desktop saves the data
+        $fileBytes = (Get-Item "$work\model.abf").Length
+    }
 
     # 4. The queries.
     $results = [ordered]@{}
+    $querySeconds = [ordered]@{}
+    $clearCache = '<ClearCache xmlns="http://schemas.microsoft.com/analysisservices/2003/engine">' +
+        '<Object><DatabaseID>BrightMart</DatabaseID></Object></ClearCache>'
     foreach ($query in (Get-Content $Queries -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties) {
         $role = [string]$query.Value.role
         if (-not $connections.ContainsKey($role)) {
@@ -128,21 +163,35 @@ try {
         }
         $command = $connections[$role].CreateCommand()
         $command.CommandText = if ($query.Value -is [string]) { $query.Value } else { $query.Value.dax }
-        $reader = $command.ExecuteReader()
-        $rows = New-Object Collections.ArrayList
-        while ($reader.Read()) {
-            $row = [ordered]@{}
-            for ($i = 0; $i -lt $reader.FieldCount; $i++) {
-                $value = $reader.GetValue($i)
-                if ($value -is [datetime]) { $value = $value.ToString('yyyy-MM-dd') }
-                $row[$reader.GetName($i)] = $value
+        $querySeconds[$query.Name] = @(foreach ($n in 1..$QueryRuns) {
+            if ($Timings) { $tom.Execute($clearCache) | Out-Null }
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $reader = $command.ExecuteReader()
+            $rows = New-Object Collections.ArrayList
+            while ($reader.Read()) {
+                $row = [ordered]@{}
+                for ($i = 0; $i -lt $reader.FieldCount; $i++) {
+                    $value = $reader.GetValue($i)
+                    if ($value -is [datetime]) { $value = $value.ToString('yyyy-MM-dd') }
+                    $row[$reader.GetName($i)] = $value
+                }
+                $rows.Add($row) | Out-Null
             }
-            $rows.Add($row) | Out-Null
-        }
-        $reader.Close()
+            $reader.Close()
+            $watch.Elapsed.TotalSeconds
+        })
         $results[$query.Name] = $rows
     }
     [IO.File]::WriteAllText($Out, (ConvertTo-Json $results -Depth 5))
+    if ($Timings) {
+        $cost = [ordered]@{
+            refresh_seconds = $refreshSeconds
+            file_bytes = $fileBytes
+            engine_peak_bytes = $peak
+            query_seconds = $querySeconds
+        }
+        [IO.File]::WriteAllText($Timings, (ConvertTo-Json $cost -Depth 5))
+    }
 }
 finally {
     foreach ($connection in $connections.Values) { $connection.Dispose() }
