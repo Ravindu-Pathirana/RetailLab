@@ -192,5 +192,23 @@
       ]
     },
     "drillFilterOtherVisuals": true
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "2f2ecaadd903b3e705b1",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Sales"
+              }
+            },
+            "Property": "Net sales"
+          }
+        },
+        "type": "Advanced"
+      }
+    ]
   }
 }

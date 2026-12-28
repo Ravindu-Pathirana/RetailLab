@@ -126,6 +126,14 @@ table Date
 		summarizeBy: none
 		sourceColumn: Weekend
 
+	/// True from the first to the last sale of the whole company. The calendar goes on to the end of next year, so
+	/// "to date" has to stop at the last day with sales. Worked out at refresh, like 'In returns period'.
+	column 'In sales period' = 'Date'[date_key] >= MIN(Sales[date_key]) && 'Date'[date_key] <= MAX(Sales[date_key])
+		dataType: boolean
+		isHidden
+		lineageTag: 5a33740f-2c1b-460b-bd49-e788e44fab39
+		summarizeBy: none
+
 	partition Date = m
 		mode: import
 		source =

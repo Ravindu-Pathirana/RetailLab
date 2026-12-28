@@ -48,6 +48,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0040 | [Tuning at 0.5M rows: parallel rule check, set-based bronze insert, less client memory; no columnstore](0040-tuning-at-half-a-million-rows.md) | Proposed |
 | 0041 | [The Power BI model is a text project (PBIP/TMDL) over six views, with the brief's metrics as measures](0041-power-bi-model-as-text.md) | Proposed |
 | 0042 | [One report page per business question, and last year compared like for like](0042-report-pages.md) | Proposed |
+| 0043 | [Month to date and year to date end on the last chosen day with sales](0043-any-period.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 
