@@ -63,7 +63,7 @@ Set-Location C:\RetailLab
 Set-ExecutionPolicy -Scope Process Bypass     # allow the scripts, in this window only
 
 # 2. Python: virtual environment and packages
-py -3.12 -m venv .venv
+py -3.12 -m venv .venv     # use py -3.11 -m venv .venv if Python 3.12 is not installed
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
 pip install -e .
