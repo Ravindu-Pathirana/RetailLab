@@ -16,6 +16,26 @@ table 'Pipeline runs'
 	measure 'Latest run status' = VAR latest = MAX('Pipeline runs'[Run]) RETURN CALCULATE(MAX('Pipeline runs'[Run status]), 'Pipeline runs'[Run] = latest)
 		lineageTag: 857e6614-8540-59a1-9889-70d842fb1a83
 
+	/// Runs that failed, also when a later run of the same date succeeded.
+	measure 'Failed runs' = COUNTROWS(FILTER('Pipeline runs', 'Pipeline runs'[Run status] = "FAILED")) + 0
+		formatString: #,0
+		lineageTag: 3d68132d-11c7-45d3-a3d9-58bea2cb1886
+
+	/// Business dates of daily runs that have no successful daily run yet: these need action.
+	measure 'Dates still failed' = COUNTROWS(EXCEPT(CALCULATETABLE(VALUES('Pipeline runs'[Business date]), KEEPFILTERS('Pipeline runs'[Run type] = "DAILY"), KEEPFILTERS('Pipeline runs'[Run status] = "FAILED")), CALCULATETABLE(VALUES('Pipeline runs'[Business date]), KEEPFILTERS('Pipeline runs'[Run type] = "DAILY"), KEEPFILTERS('Pipeline runs'[Run status] = "SUCCEEDED")))) + 0
+		formatString: #,0
+		lineageTag: 1bd91b35-f3f7-4174-ae75-a0d0b98ea797
+
+	/// Time from start to end of the runs.
+	measure 'Run seconds' = SUM('Pipeline runs'[duration_s])
+		formatString: #,0
+		lineageTag: a9ce0aef-ec10-4e9b-8449-1b0ac280dfa4
+
+	/// Steps that failed. Steps that waited for them are skipped, not failed.
+	measure 'Failed steps' = SUM('Pipeline runs'[steps_failed])
+		formatString: #,0
+		lineageTag: f6f253d9-3104-4b82-ab13-b8130abe3240
+
 	column Run
 		dataType: int64
 		formatString: 0
@@ -51,15 +71,45 @@ table 'Pipeline runs'
 		summarizeBy: none
 		sourceColumn: Last successful run
 
+	/// DAILY (a business date), REPROCESS (one file again) or REBUILD (one month again).
+	column 'Run type'
+		dataType: string
+		lineageTag: 15f8fd14-bb1d-44bc-a365-f081a39ae2d2
+		summarizeBy: none
+		sourceColumn: Run type
+
+	column duration_s
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: f095a080-f79b-4a13-b510-575dbda32a61
+		summarizeBy: none
+		sourceColumn: duration_s
+
+	column steps_failed
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 6a32f172-da70-4efb-9270-94daf3e1d303
+		summarizeBy: none
+		sourceColumn: steps_failed
+
+	/// What the run did, or why it failed.
+	column Summary
+		dataType: string
+		lineageTag: 594a70c8-5665-4886-8cd9-977f76c527e4
+		summarizeBy: none
+		sourceColumn: Summary
+
 	partition 'Pipeline runs' = m
 		mode: import
 		source =
 				let
 				    Source = Sql.Database(SqlServer, SqlDatabase),
 				    View = Source{[Schema = "gold", Item = "vw_pipeline_run"]}[Data],
-				    Columns = Table.SelectColumns(View, {"run_id", "as_of_date", "status", "finished_at", "is_last_success"}),
-				    Types = Table.TransformColumnTypes(Columns, {{"run_id", Int64.Type}, {"as_of_date", type date}, {"status", type text}, {"finished_at", type datetime}, {"is_last_success", type logical}}),
-				    Names = Table.RenameColumns(Types, {{"run_id", "Run"}, {"as_of_date", "Business date"}, {"status", "Run status"}, {"finished_at", "Finished at"}, {"is_last_success", "Last successful run"}})
+				    Columns = Table.SelectColumns(View, {"run_id", "as_of_date", "status", "run_type", "finished_at", "is_last_success", "duration_s", "steps_failed", "message"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"run_id", Int64.Type}, {"as_of_date", type date}, {"status", type text}, {"run_type", type text}, {"finished_at", type datetime}, {"is_last_success", type logical}, {"duration_s", Int64.Type}, {"steps_failed", Int64.Type}, {"message", type text}}),
+				    Names = Table.RenameColumns(Types, {{"run_id", "Run"}, {"as_of_date", "Business date"}, {"status", "Run status"}, {"run_type", "Run type"}, {"finished_at", "Finished at"}, {"is_last_success", "Last successful run"}, {"message", "Summary"}})
 				in
 				    Names
 

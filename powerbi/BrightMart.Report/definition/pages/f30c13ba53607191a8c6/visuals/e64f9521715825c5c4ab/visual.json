@@ -4,10 +4,10 @@
   "position": {
     "x": 24,
     "y": 388,
-    "z": 8,
+    "z": 8000,
     "height": 308,
     "width": 1232,
-    "tabOrder": 8
+    "tabOrder": 8000
   },
   "visual": {
     "visualType": "tableEx",
@@ -410,104 +410,6 @@
           ]
         },
         "howCreated": "User"
-      },
-      {
-        "name": "73aa44706496b7653774",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Rejected rows"
-              }
-            },
-            "Property": "Business date"
-          }
-        },
-        "type": "Categorical"
-      },
-      {
-        "name": "89699e6d0051b0ee4d58",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Rejected rows"
-              }
-            },
-            "Property": "Source"
-          }
-        },
-        "type": "Categorical"
-      },
-      {
-        "name": "da07f7e674d169e0e963",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Rejected rows"
-              }
-            },
-            "Property": "File"
-          }
-        },
-        "type": "Categorical"
-      },
-      {
-        "name": "116db1480734892d1e23",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Rejected rows"
-              }
-            },
-            "Property": "Rule"
-          }
-        },
-        "type": "Categorical"
-      },
-      {
-        "name": "9670294de440e62e62c6",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Rejected rows"
-              }
-            },
-            "Property": "What the rule checks"
-          }
-        },
-        "type": "Categorical"
-      },
-      {
-        "name": "d24a085d712a30c5503b",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Rejected rows"
-              }
-            },
-            "Property": "Rows found"
-          }
-        },
-        "type": "Advanced"
-      },
-      {
-        "name": "b641a2a566ac50c0d135",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Rejected rows"
-              }
-            },
-            "Property": "Example value"
-          }
-        },
-        "type": "Categorical"
       }
     ]
   }

@@ -7,6 +7,11 @@ table 'Rejected rows'
 		formatString: #,0
 		lineageTag: 8cd9a40f-302d-5f9b-a717-647cb53076b8
 
+	/// 'Rows found' without the warnings: rows that were not loaded.
+	measure 'Rows rejected by rule' = CALCULATE([Rows found], KEEPFILTERS('Rejected rows'[Severity] = "REJECT"))
+		formatString: #,0
+		lineageTag: cc70d8d0-3362-4e18-91cf-2c54ff16de54
+
 	column 'Business date'
 		dataType: dateTime
 		formatString: yyyy-mm-dd

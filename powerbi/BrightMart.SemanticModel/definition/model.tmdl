@@ -9,7 +9,7 @@ model Model
 
 annotation __PBI_TimeIntelligenceEnabled = 0
 
-annotation PBI_QueryOrder = ["SqlServer","SqlDatabase","Sales","Returns","Date","Store","Product","Customer","Pipeline runs","Data quality","Files","Rejected rows"]
+annotation PBI_QueryOrder = ["SqlServer","SqlDatabase","Sales","Returns","Date","Store","Product","Customer","Pipeline runs","Data quality","Files","Rejected rows","Expected files"]
 
 annotation PBI_ProTooling = ["DevMode"]
 
@@ -23,4 +23,5 @@ ref table 'Pipeline runs'
 ref table 'Data quality'
 ref table Files
 ref table 'Rejected rows'
+ref table 'Expected files'
 

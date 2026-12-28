@@ -4,9 +4,10 @@
   "position": {
     "x": 674.04255319148945,
     "y": 166.32218844984803,
-    "z": 13,
+    "z": 13000,
     "height": 492.15805471124622,
-    "width": 595.258358662614
+    "width": 595.258358662614,
+    "tabOrder": 4000
   },
   "visual": {
     "visualType": "tableEx",
@@ -327,79 +328,5 @@
         }
       ]
     }
-  },
-  "filterConfig": {
-    "filters": [
-      {
-        "name": "1df6a2d03902dd8c5ce5",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Store"
-              }
-            },
-            "Property": "Store"
-          }
-        },
-        "type": "Categorical"
-      },
-      {
-        "name": "0d5463b9a12e6c354569",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Net sales MTD"
-          }
-        },
-        "type": "Advanced"
-      },
-      {
-        "name": "3cfc055311dabd802b30",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Net sales MTD YoY %"
-          }
-        },
-        "type": "Advanced"
-      },
-      {
-        "name": "fc08717952c7ebadae7c",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Net sales YTD"
-          }
-        },
-        "type": "Advanced"
-      },
-      {
-        "name": "43ec2f7502630a630e64",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Sales"
-              }
-            },
-            "Property": "Net sales YTD YoY %"
-          }
-        },
-        "type": "Advanced"
-      }
-    ]
   }
 }

@@ -4,10 +4,10 @@
   "position": {
     "x": 273,
     "y": 72,
-    "z": 2,
+    "z": 2000,
     "height": 72,
     "width": 237,
-    "tabOrder": 2
+    "tabOrder": 2000
   },
   "visual": {
     "visualType": "card",
@@ -56,7 +56,7 @@
                 "color": {
                   "expr": {
                     "Literal": {
-                      "Value": "'#191919'"
+                      "Value": "'#3B67F7'"
                     }
                   }
                 }
@@ -199,23 +199,5 @@
       ]
     },
     "drillFilterOtherVisuals": true
-  },
-  "filterConfig": {
-    "filters": [
-      {
-        "name": "78690c51c504460750b3",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Pipeline runs"
-              }
-            },
-            "Property": "Data loaded up to"
-          }
-        },
-        "type": "Advanced"
-      }
-    ]
   }
 }

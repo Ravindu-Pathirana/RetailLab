@@ -1,0 +1,443 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.15.0/schema.json",
+  "name": "5cae9618c1238712b9b0",
+  "position": {
+    "x": 24,
+    "y": 156,
+    "z": 7000,
+    "height": 200,
+    "width": 1232,
+    "tabOrder": 7000
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Pipeline runs"
+                    }
+                  },
+                  "Property": "Run"
+                }
+              },
+              "queryRef": "Pipeline runs.Run",
+              "nativeQueryRef": "Run"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Pipeline runs"
+                    }
+                  },
+                  "Property": "Business date"
+                }
+              },
+              "queryRef": "Pipeline runs.Business date",
+              "nativeQueryRef": "Business date"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Pipeline runs"
+                    }
+                  },
+                  "Property": "Run type"
+                }
+              },
+              "queryRef": "Pipeline runs.Run type",
+              "nativeQueryRef": "Run type"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Pipeline runs"
+                    }
+                  },
+                  "Property": "Run status"
+                }
+              },
+              "queryRef": "Pipeline runs.Run status",
+              "nativeQueryRef": "Run status"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Pipeline runs"
+                    }
+                  },
+                  "Property": "Finished at"
+                }
+              },
+              "queryRef": "Pipeline runs.Finished at",
+              "nativeQueryRef": "Finished at"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Pipeline runs"
+                    }
+                  },
+                  "Property": "Run seconds"
+                }
+              },
+              "queryRef": "Pipeline runs.Run seconds",
+              "nativeQueryRef": "Run seconds"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Pipeline runs"
+                    }
+                  },
+                  "Property": "Failed steps"
+                }
+              },
+              "queryRef": "Pipeline runs.Failed steps",
+              "nativeQueryRef": "Failed steps"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Pipeline runs"
+                    }
+                  },
+                  "Property": "Summary"
+                }
+              },
+              "queryRef": "Pipeline runs.Summary",
+              "nativeQueryRef": "Summary"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "Pipeline runs"
+                  }
+                },
+                "Property": "Business date"
+              }
+            },
+            "direction": "Descending"
+          }
+        ]
+      }
+    },
+    "objects": {
+      "total": [
+        {
+          "properties": {
+            "totals": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "columnHeaders": [
+        {
+          "properties": {
+            "columnAdjustment": {
+              "expr": {
+                "Literal": {
+                  "Value": "'growToFit'"
+                }
+              }
+            },
+            "fontSize": {
+              "expr": {
+                "Literal": {
+                  "Value": "9D"
+                }
+              }
+            },
+            "bold": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "values": [
+        {
+          "properties": {
+            "fontSize": {
+              "expr": {
+                "Literal": {
+                  "Value": "9D"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Runs, newest first'"
+                }
+              }
+            },
+            "fontColor": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#191919'"
+                    }
+                  }
+                }
+              }
+            },
+            "fontSize": {
+              "expr": {
+                "Literal": {
+                  "Value": "12D"
+                }
+              }
+            },
+            "bold": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "alignment": {
+              "expr": {
+                "Literal": {
+                  "Value": "'center'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Runs, newest first'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "background": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "transparency": {
+              "expr": {
+                "Literal": {
+                  "Value": "0D"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "border": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "color": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "ThemeDataColor": {
+                      "ColorId": 0,
+                      "Percent": -0.1
+                    }
+                  }
+                }
+              }
+            },
+            "radius": {
+              "expr": {
+                "Literal": {
+                  "Value": "4D"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "2a06b23956435294144e",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Pipeline runs"
+              }
+            },
+            "Property": "Run"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "981f82457e017506a17d",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Pipeline runs"
+              }
+            },
+            "Property": "Business date"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "cf92b15c0a8bd6aed80a",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Pipeline runs"
+              }
+            },
+            "Property": "Run type"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "aebce4ec464638743390",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Pipeline runs"
+              }
+            },
+            "Property": "Run status"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "368a55bcee6765286650",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Pipeline runs"
+              }
+            },
+            "Property": "Finished at"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "a142cb50bcb6630b9845",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Pipeline runs"
+              }
+            },
+            "Property": "Run seconds"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "8964e141bb5b24e08b02",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Pipeline runs"
+              }
+            },
+            "Property": "Failed steps"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "92c0b5ca313c1e04c094",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Pipeline runs"
+              }
+            },
+            "Property": "Summary"
+          }
+        },
+        "type": "Categorical"
+      }
+    ]
+  }
+}

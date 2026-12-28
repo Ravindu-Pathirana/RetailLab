@@ -4,9 +4,10 @@
   "position": {
     "x": 24.316109422492403,
     "y": 68.085106382978722,
-    "z": 1,
+    "z": 1000,
     "height": 66.139817629179333,
-    "width": 200
+    "width": 200,
+    "tabOrder": 8000
   },
   "visual": {
     "visualType": "slicer",
@@ -310,23 +311,5 @@
         }
       ]
     }
-  },
-  "filterConfig": {
-    "filters": [
-      {
-        "name": "81424aaa70908daed075",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Date"
-              }
-            },
-            "Property": "Date"
-          }
-        },
-        "type": "Categorical"
-      }
-    ]
   }
 }

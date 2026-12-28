@@ -4,10 +4,10 @@
   "position": {
     "x": 1019,
     "y": 72,
-    "z": 5,
+    "z": 5000,
     "height": 72,
     "width": 237,
-    "tabOrder": 5
+    "tabOrder": 5000
   },
   "visual": {
     "visualType": "card",
@@ -56,7 +56,7 @@
                 "color": {
                   "expr": {
                     "Literal": {
-                      "Value": "'#191919'"
+                      "Value": "'#3B67F7'"
                     }
                   }
                 }
@@ -199,23 +199,5 @@
       ]
     },
     "drillFilterOtherVisuals": true
-  },
-  "filterConfig": {
-    "filters": [
-      {
-        "name": "4007db5a8a6130b5e0dd",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "Data quality"
-              }
-            },
-            "Property": "Sources below the limit"
-          }
-        },
-        "type": "Advanced"
-      }
-    ]
   }
 }

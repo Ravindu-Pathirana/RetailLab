@@ -38,6 +38,7 @@ HEALTH = {  # Task 47: "can we trust today's numbers"
     "Data quality": "gold.vw_dq_score",
     "Files": "gold.vw_file_arrival",
     "Rejected rows": "gold.vw_rejected_rows",
+    "Expected files": "gold.vw_expected_file",  # Task 49: late and missing files
 }
 
 
@@ -54,7 +55,8 @@ def test_a_table_imports_documented_columns_of_one_view(table):
     assert set(selected) <= set(_documented()[view])
     assert typed == selected, "every column gets a type, or money would arrive as a floating-point number"
     in_model = re.findall(r"^\t\tsourceColumn: (.+)$", TABLES[table], flags=re.M)
-    assert in_model == [renames.get(c, c) for c in selected]
+    # Power BI Desktop puts new columns last when it saves: the order does not matter
+    assert sorted(in_model) == sorted(renames.get(c, c) for c in selected)
 
 
 @pytest.mark.parametrize("table", TABLES)
@@ -115,6 +117,12 @@ def test_the_measures_of_the_brief_are_there_with_description_and_format():
         "Net sales YTD YoY %",
         "Data-quality score",
         "Last successful load",
+        "Failed runs",  # Task 49, brief 7.4
+        "Dates still failed",
+        "Files late",
+        "Files missing",
+        "Rows rejected by rule",
+        "Score by date",
     }
     for name, (description, body) in measures.items():
         assert description, f"{name}: no /// description"

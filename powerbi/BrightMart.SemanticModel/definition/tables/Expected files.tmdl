@@ -1,0 +1,74 @@
+/// One row per business date and source whose file was expected that day, or that sent one anyway. Not joined to the star.
+table 'Expected files'
+	lineageTag: 93d7b5ea-b766-42db-9a7b-43177dd23b88
+
+	/// Deliveries that were loaded after their due time. A replay of old days shows them all late.
+	measure 'Files late' = COUNTROWS(FILTER('Expected files', 'Expected files'[Arrival status] = "LATE")) + 0
+		formatString: #,0
+		lineageTag: 2468dd12-6471-4de6-9106-25d803df72da
+
+	/// Expected files that have not come, and whose due time had passed at the last refresh.
+	measure 'Files missing' = COUNTROWS(FILTER('Expected files', 'Expected files'[Arrival status] = "MISSING")) + 0
+		formatString: #,0
+		lineageTag: ea59baf5-1b48-4356-aeac-589ca7cc32d9
+
+	/// Hours after the due time: until the file was loaded, or until the last refresh when it is missing. The longest one.
+	measure 'Hours late' = MAX('Expected files'[hours_late])
+		formatString: #,0.0
+		lineageTag: 295a49e0-2c33-4725-a0e7-5d7421cb4f91
+
+	column 'Business date'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: c19817c4-45e8-43ec-8bb3-08349785fbd7
+		summarizeBy: none
+		sourceColumn: Business date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Source
+		dataType: string
+		lineageTag: b02cd8bd-d3d4-49f5-9220-d954f0dc218d
+		summarizeBy: none
+		sourceColumn: Source
+
+	/// ON_TIME, LATE, NOT_LOADED (came, but was not loaded), MISSING or NOT_DUE.
+	column 'Arrival status'
+		dataType: string
+		lineageTag: 667ba32a-41fe-4c50-99ab-cd3eea11ad90
+		summarizeBy: none
+		sourceColumn: Arrival status
+
+	column 'Due at'
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn
+		lineageTag: 8fb72ed4-039a-4f6d-95b2-39352ee2483d
+		summarizeBy: none
+		sourceColumn: Due at
+
+	column 'Loaded at'
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn
+		lineageTag: 629502de-d4b3-4e62-9e4c-abef46b1ca1e
+		summarizeBy: none
+		sourceColumn: Loaded at
+
+	column hours_late
+		dataType: double
+		isHidden
+		lineageTag: b9ed4f02-473e-433b-9834-ee9e7b2f676b
+		summarizeBy: none
+		sourceColumn: hours_late
+
+	partition 'Expected files' = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(SqlServer, SqlDatabase),
+				    View = Source{[Schema = "gold", Item = "vw_expected_file"]}[Data],
+				    Columns = Table.SelectColumns(View, {"business_date", "source_name", "status", "due_at", "loaded_at", "hours_late"}),
+				    Types = Table.TransformColumnTypes(Columns, {{"business_date", type date}, {"source_name", type text}, {"status", type text}, {"due_at", type datetime}, {"loaded_at", type datetime}, {"hours_late", type number}}),
+				    Names = Table.RenameColumns(Types, {{"business_date", "Business date"}, {"source_name", "Source"}, {"status", "Arrival status"}, {"due_at", "Due at"}, {"loaded_at", "Loaded at"}})
+				in
+				    Names
+
