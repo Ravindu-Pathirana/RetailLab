@@ -27,7 +27,7 @@ def _views() -> dict[str, str]:
 
 def _view_sections() -> dict[str, str]:
     """view name -> its "### gold.vw_x" section of the data dictionary."""
-    views = DICTIONARY.split("\n# Reporting views", 1)[1]
+    views = DICTIONARY.split("\n# Reporting views", 1)[1].split("\n# ", 1)[0]  # up to the next part
     parts = re.split(r"^### (gold\.\w+)\s*$", views, flags=re.M)
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 

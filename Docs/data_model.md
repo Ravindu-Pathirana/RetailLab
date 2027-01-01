@@ -1,6 +1,6 @@
 # Data model
 
-The tables of `RetailDW` and how they connect. Every column of the gold tables is explained in the
+The tables of `RetailDW` and how they connect. Every table and column is explained in the
 [data dictionary](data_dictionary.md); how the data gets here is in [architecture.md](architecture.md).
 
 How to read the lines: `||` is exactly one, `o{` is zero or more, `o|` is zero or one. **PK** is the primary key, **FK** a
