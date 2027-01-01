@@ -6,7 +6,7 @@
 | Decision notes (at least 5) | [`adr/`](adr/) |
 | Architecture diagram | [`architecture.md`](architecture.md) |
 | Data model (ERD) | [`data_model.md`](data_model.md) |
-| Data dictionary, with the grain of each fact | [`data_dictionary.md`](data_dictionary.md) (dimensions, facts and reporting views) |
+| Data dictionary, with the grain of each fact | [`data_dictionary.md`](data_dictionary.md) (every table of gold, silver, bronze and audit, and the reporting views) |
 | Data-quality rules catalogue | [`dq_rules.md`](dq_rules.md) |
 | Data-quality and reconciliation queries | [`../sql/README.md`](../sql/README.md) |
 | What happens when a step fails | [`failure_containment.md`](failure_containment.md) |
