@@ -1,8 +1,6 @@
 # 0028. End-to-end test of a whole day: the real CLI, then silver and gold, committed like a real run
 
-- Status: Proposed
-- Update 2026-12-24: Task 67 wired silver, gold and the checks into the run (ADR 0029); the helper
-  `_silver_and_gold` is gone and the test now runs the CLI alone, with the same expected results.
+- Status: Accepted
 - Date: 2026-12-24
 
 ## Context
@@ -52,3 +50,8 @@ column).
   reaches gold; RT002 still covers the rejected return.
 - Any later e2e test that commits can rely on `test_db` to clean silver as well.
 - Still local only: running it in CI needs a SQL Server service container (Stretch goal, not done).
+
+## Later changes
+
+- [ADR 0029](0029-pipeline-wiring.md): The run itself now does silver, gold and the checks. The helper
+  `_silver_and_gold` is gone, and the test runs only the command line, with the same expected results.

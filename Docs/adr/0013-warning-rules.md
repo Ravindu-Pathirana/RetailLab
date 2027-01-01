@@ -1,6 +1,6 @@
 # 0013. Warning rules: the row loads, flagged; only rows that load are warned
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-17
 
 ## Context
@@ -91,3 +91,8 @@ The reject counts of ADR 0012 don't change (no store lacks a city).
   Customer, store and return files are small (the biggest is the 2,500-customer full load).
 - A new warning means one line in a warning function and one row in the 208 seed. The unit test checks
   that every warned column allows NULL in silver.
+
+## Later changes
+
+- [ADR 0014](0014-dq-error-logging.md): Rejects and warnings are written per table, not with one `UNION ALL`: that
+  was 4 times slower.

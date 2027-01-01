@@ -1,6 +1,6 @@
 # 0021. Product dimension: SCD Type 2 versions from the landing date, first version open to the past
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-18
 
 ## Context

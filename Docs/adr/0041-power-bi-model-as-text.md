@@ -1,6 +1,6 @@
 # 0041. The Power BI model is a text project (PBIP/TMDL) over six views, with the brief's metrics as measures
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 
 ## Context
@@ -52,3 +52,9 @@ A store that sold and had no returns shows 0 %; a period before the history show
   Desktop update can break the test tool; it cannot break the report.
 - Order count and loyalty customers are distinct counts: they do not add up over products, tiers or months.
 - Import or another mode is decided with measurements in Task 52. Import is used until then.
+
+## Later changes
+
+- [ADR 0042](0042-report-pages.md): Adds four tables about the pipeline's health.
+- [ADR 0044](0044-pipeline-health-page.md): Adds the table `Expected files`.
+- [ADR 0046](0046-import-storage-mode.md): Import was measured against DirectQuery, and stays.

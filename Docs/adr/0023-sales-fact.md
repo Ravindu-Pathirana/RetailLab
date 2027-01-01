@@ -1,6 +1,6 @@
 # 0023. Sales fact: one row per order line, version keys, amounts stored, upsert by silver row hash
 
-- Status: Proposed (decision 3 superseded by ADR 0025: walk-in member)
+- Status: Accepted
 - Date: 2026-12-18
 
 ## Context
@@ -68,3 +68,11 @@ reconciliation query (Task 34) and the 0.5M-row tuning (M5).
 - Real data: 166,865 lines, net sales 4,980,576.86 = silver to the cent; 24,675 walk-in lines; 4 corrections
   updated in place on 1 Dec; every line uses the product and customer version valid on its order date. Day 0
   loads 165,264 lines in 3-7 s, a daily run in 0.2-0.7 s.
+
+## Later changes
+
+- [ADR 0025](0025-walk-in-member.md): Replaces decision 3(b): a walk-in line points to the walk-in member (key -1),
+  and `customer_key` is never empty.
+- [ADR 0026](0026-incremental-watermarks.md): The load reads only the sale lines written since its last run.
+- [ADR 0040](0040-tuning-at-half-a-million-rows.md): A columnstore index was measured at 0.5 million lines and
+  rejected. The table stays clustered on `date_key`.

@@ -1,6 +1,6 @@
 # 0006. A file name already in Archive or Rejected: keep both, number the newcomer
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context
@@ -52,3 +52,9 @@ got, so the caller can log it.
   the file back to Landing under its original name, i.e. without the `__<n>`.
 - **The bronze loader (Task 11) should record the path the file was moved to** (the return value of
   `move_file`), so the audit can always find the exact copy that was loaded.
+
+## Later changes
+
+- [ADR 0034](0034-reprocess-file-rebuild-month.md): `reprocess-file` does not copy a file back to Landing. It reads
+  the copy in Archive, and finds it by its hash, also when its name has a number. So the path of the moved file is
+  not stored.

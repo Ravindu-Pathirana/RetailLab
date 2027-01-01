@@ -1,6 +1,6 @@
 # 0020. Store dimension: SCD Type 1 with a surrogate key, changes found by silver's row hash
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-18
 
 ## Context

@@ -1,6 +1,6 @@
 # 0034. Reprocess a file from its archived copy; rebuild a month of gold from silver
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 
 ## Context
@@ -109,3 +109,8 @@ Points to settle:
   - refusals, the dry runs, the lock, and the health view.
 
   `tests/unit/test_recovery.py` covers the helpers, the CLI and the SQL shape.
+
+## Later changes
+
+- [ADR 0040](0040-tuning-at-half-a-million-rows.md): The bronze insert is a different, faster statement now. The
+  times above were measured before that.

@@ -1,6 +1,6 @@
 # 0045. One fixed role per region, filtered on the store
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-28
 
 ## Context

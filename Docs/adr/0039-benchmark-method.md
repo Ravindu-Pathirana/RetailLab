@@ -1,6 +1,6 @@
 # 0039. The benchmark replays the large dataset on a fresh database, three times, and judges the worst run
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 
 ## Context
@@ -84,3 +84,8 @@ memory. Task 44 must look at this stall (and time five repetitions, not three) a
   script's logic as unit tests, and the e2e suite runs it at 10,000 lines.
 - The benchmark needs the rights to create and drop a database and to read server state (waits); without
   the second it still runs, without waits.
+
+## Later changes
+
+- [ADR 0040](0040-tuning-at-half-a-million-rows.md): The stall was studied and the load tuned. The results are in
+  the performance report.

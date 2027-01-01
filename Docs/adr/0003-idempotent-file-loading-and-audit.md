@@ -1,6 +1,6 @@
 # 0003. Idempotent file loading, tracked in an audit trail
 
-- Status: Accepted (the failure cases below are tested in `tests/e2e/test_bronze_load.py`)
+- Status: Accepted
 - Date: 2026-12-07, accepted 2026-12-15 (Tasks 11 and 12)
 
 ## Context
@@ -53,3 +53,10 @@ than duplicating them.
   unique index then fails the second load (`FAILED`, file stays in Landing, skipped next run).
   The run lock (Task 13) stops two runs at once in the first place.
 - The hash is of bytes, so the same data re-exported with different line endings counts as new.
+- The failure cases above are tested in `tests/e2e/test_bronze_load.py`.
+
+## Later changes
+
+- [ADR 0015](0015-silver-load-duplicates-and-corrections.md): Silver uses one `UPDATE` and one `INSERT`, not
+  `MERGE`. Gold does the same. Loading a file again still adds nothing twice.
+- [ADR 0034](0034-reprocess-file-rebuild-month.md): The command to load a file again exists: `reprocess-file`.

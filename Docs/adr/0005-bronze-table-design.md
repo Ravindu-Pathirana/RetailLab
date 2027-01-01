@@ -1,6 +1,6 @@
 # 0005. Bronze tables: one per file table, all text, lineage and drift on every row
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-14
 
 ## Context
@@ -84,3 +84,10 @@ prescription", and it may be changed "if a decision note explains why".
   `crm_customer` for the same `file_id`.
 - **Changing a table needs a manual step.** The build only creates missing tables, so the old, empty
   table must be dropped by hand first.
+
+## Later changes
+
+- [ADR 0040](0040-tuning-at-half-a-million-rows.md): Rows are inserted as JSON batches. `OPENJSON` could cut a long
+  value, so the loader checks the lengths first and fails the file with the column and row.
+- [ADR 0047](0047-differences-from-the-reference-architecture.md): All differences from the brief's picture, the
+  table names included, are now listed in one note.

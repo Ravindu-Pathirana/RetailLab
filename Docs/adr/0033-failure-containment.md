@@ -1,6 +1,6 @@
 # 0033. A failure stops only what depends on it; the work left waits for the next run
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 
 ## Context
@@ -96,3 +96,8 @@ What is deliberately *not* contained:
   unit test keeps its table equal to `transform.NEEDS`.
 - e2e proof: `tests/e2e/test_failure_containment.py` holds a file open for real (a Windows handle with no
   sharing), then checks the next run.
+
+## Later changes
+
+- [ADR 0035](0035-crash-recovery.md): `run-all` and `--catch-up` run a failed day again before any later day, so
+  its history is not merged with the next day's. That can still happen with `run --as-of` for a later day.

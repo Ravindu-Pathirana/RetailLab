@@ -1,6 +1,6 @@
 # 0022. Customer dimension: SCD Type 2 for tier and address, inferred members for late-arriving customers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-18
 
 ## Context
@@ -75,3 +75,9 @@ customer is not known yet (no orphan rule for customers, ADR 0012) and walk-in s
 - Real data: 2,500 customers on Day 0; 162 new versions and 92 new customers from the deltas; 5 placeholders
   on 29 Nov filled on 30 Nov with the same keys; 2,754 rows, 2,592 current; every one of the 142,190 sales
   with a customer finds exactly one version.
+
+## Later changes
+
+- [ADR 0025](0025-walk-in-member.md): Walk-in sales have their own member, with key -1.
+- [ADR 0026](0026-incremental-watermarks.md): The load reads only the sale lines written since its last run, not
+  all of them.

@@ -1,6 +1,6 @@
 # 0030. Power BI reads thin gold.vw_* views, one per table, plus pipeline-health views
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 
 ## Context
@@ -64,3 +64,9 @@ region and store. It is also the monthly query timed in M5.
   view of expected versus arrived.
 - **Row-level security (M6) filters `vw_store.region`.** It flows to both facts through `store_key`.
 - Health views read the audit schema from `gold`, so the report needs only one schema.
+
+## Later changes
+
+- [ADR 0037](0037-expected-file-calendar.md): The due time comes from the contracts, not from a fixed 07:00.
+  `gold.vw_expected_file` also shows files that never came.
+- [ADR 0045](0045-region-roles.md): The regional managers' roles are built, on the region of the store.

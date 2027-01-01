@@ -1,6 +1,6 @@
 # 0012. Reject rules: one function per source, a rule catalogue, and orphans checked against silver
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-17
 
 ## Context

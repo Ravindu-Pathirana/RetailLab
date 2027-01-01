@@ -1,6 +1,6 @@
 # 0036. A file whose name date is not its folder date is rejected
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 
 ## Context

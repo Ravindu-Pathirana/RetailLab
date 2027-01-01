@@ -1,6 +1,6 @@
 # 0010. Cleaning rules: inline functions, a standard-value table, and one clean view per bronze table
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-16
 
 ## Context
@@ -87,3 +87,8 @@ with its raw value (Tasks 19 and 21), never guessed.
   change kind again, the old function must be dropped first.
 - A new spelling from a source shows up as a reject in `audit.dq_error` until a row is added to
   `silver.standard_value`, which is a deliberate, reviewed change.
+
+## Later changes
+
+- [ADR 0011](0011-date-format-rule.md): The clean views now give real dates, not text.
+- [ADR 0015](0015-silver-load-duplicates-and-corrections.md): The load uses `UPDATE` and `INSERT`, not `MERGE`.

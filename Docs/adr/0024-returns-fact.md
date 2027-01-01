@@ -1,6 +1,6 @@
 # 0024. Returns fact: one row per return line, keys of the returned sale line, returned value stored
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-18
 
 ## Context
@@ -70,3 +70,8 @@ its own.
 - Real data: 3,277 return lines, 4,411 units, returned value 73,810.68 = recomputed from silver; 479 returns of
   walk-in sales; 3 late returns loaded on the day their sale line arrived; return rate 4.06% since the first
   return (29 Nov 2025). Day 0 loads 2,761 lines in about 5 s, a daily run in 0.05-0.2 s.
+
+## Later changes
+
+- [ADR 0026](0026-incremental-watermarks.md): The load reads only new and changed returns, and returns whose sale
+  line changed.

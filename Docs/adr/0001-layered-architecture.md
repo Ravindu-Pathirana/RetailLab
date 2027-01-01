@@ -1,6 +1,6 @@
 # 0001. Layered architecture: bronze, silver, gold, plus audit
 
-- Status: Proposed (first draft, refine after profiling the data)
+- Status: Accepted
 - Date: 2026-12-07
 
 ## Context
@@ -41,3 +41,12 @@ SQL stored procedures do silver and gold, so the transformation logic sits next 
 - Two languages to test: Python unit tests for file handling, SQL checks for silver and gold.
 - Open question: should silver be truncated and rebuilt from bronze, or loaded incrementally?
   Incremental is required for daily runs (brief: "processes only new and changed data").
+
+## Later changes
+
+- [ADR 0015](0015-silver-load-duplicates-and-corrections.md): Silver is loaded step by step, not emptied and
+  rebuilt. This answers the open question above.
+- [ADR 0034](0034-reprocess-file-rebuild-month.md): One file is loaded again from its copy in Archive, so that does
+  need the file. A month is rebuilt in gold, from silver.
+- [ADR 0047](0047-differences-from-the-reference-architecture.md): `audit` now has twelve tables, not seven. The
+  note lists them as a difference from the brief's picture.

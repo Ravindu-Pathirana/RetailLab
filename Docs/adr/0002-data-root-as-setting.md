@@ -1,6 +1,6 @@
 # 0002. The data root is a setting, read from `.env`
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 
 ## Context

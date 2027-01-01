@@ -1,6 +1,6 @@
 # 0004. SCD Type 2 for product and customer, Type 1 for store
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 
 ## Context
@@ -45,3 +45,13 @@ Tracked attributes, first guess:
 - A change arriving with an `updated_at` earlier than the current version (out of order) needs a
   rule. Not handled yet.
 - Every query must join on the surrogate key, never on SKU/customer_id alone.
+
+## Later changes
+
+- [ADR 0015](0015-silver-load-duplicates-and-corrections.md): Data that arrives out of order: the latest landing
+  date wins, and an older row changes nothing.
+- [ADR 0021](0021-product-dimension-scd2.md): Products: every attribute makes a new version. A change is found with
+  silver's row hash.
+- [ADR 0022](0022-customer-dimension-scd2-inferred-members.md): Customers: tier, city and state make a new version,
+  and names are overwritten. E-mail and phone are not in gold. The columns are compared directly, without a hash. A
+  customer who arrives late gets a placeholder that is filled in later.

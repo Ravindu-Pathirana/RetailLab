@@ -1,6 +1,6 @@
 # 0040. Tuning at 0.5M rows: parallel rule check, set-based bronze insert, less client memory; no columnstore
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 
 ## Context

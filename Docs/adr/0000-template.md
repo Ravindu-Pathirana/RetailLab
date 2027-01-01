@@ -19,3 +19,9 @@ What we chose, in one or two sentences.
 ## Consequences
 
 What gets easier, what gets harder, and what we must now do because of this choice.
+
+## Later changes
+
+Only when a later ADR changes a part of this one. The text above stays as it was.
+
+- [ADR NNNN](NNNN-title.md): what is different now.
