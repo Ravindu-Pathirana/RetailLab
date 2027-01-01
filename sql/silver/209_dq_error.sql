@@ -39,11 +39,13 @@ BEGIN
     -- functions filtered on @table_name, with OPTION (RECOMPILE), made the real-data replay 4x slower).
     -- WITH (TABLOCK) lets SQL Server insert into #found in parallel, so the whole check gets a parallel plan
     -- (Task 44, ADR 0040): without it the 0.5M history file was checked on one thread, 26 s instead of 5 s.
+    -- COLLATE DATABASE_DEFAULT: a temporary table takes its collation from the server, and the join to
+    -- audit.dq_rule below fails (error 468) on a server whose default is not the database's (ADR 0048).
     CREATE TABLE #found (
-        source_row_num int           NOT NULL,
-        rule_code      varchar(50)   NOT NULL,
-        column_name    varchar(128)  NOT NULL,
-        bad_value      nvarchar(400) NULL
+        source_row_num int                                    NOT NULL,
+        rule_code      varchar(50)   COLLATE DATABASE_DEFAULT NOT NULL,
+        column_name    varchar(128)  COLLATE DATABASE_DEFAULT NOT NULL,
+        bad_value      nvarchar(400) COLLATE DATABASE_DEFAULT NULL
     );
 
     IF @table_name = 'store_master'

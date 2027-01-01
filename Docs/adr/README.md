@@ -73,6 +73,7 @@ The main design choices. The other notes give the details.
 | 0045 | [One fixed role per region, filtered on the store](0045-region-roles.md) | Accepted |  |
 | 0046 | [The report imports its data](0046-import-storage-mode.md) | Accepted |  |
 | 0047 | [The architecture follows the brief's picture, with these differences, and is drawn as text](0047-differences-from-the-reference-architecture.md) | Accepted |  |
+| 0048 | [The build fixes the collation, and does not depend on the server's](0048-rebuild-on-an-empty-server.md) | Accepted |  |
 
 ## Add a note
 
