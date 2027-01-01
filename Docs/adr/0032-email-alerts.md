@@ -1,6 +1,6 @@
 # 0032. The pipeline sends its own e-mail alerts after each run, one per kind of problem
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 
 ## Context
@@ -72,3 +72,9 @@ alert reads the final status.
 - Tests: `tests/unit/test_alerts.py` (rules, texts, sending through an in-process fake SMTP server,
   `tests/fake_smtp.py`, an unreachable server, a dead database, a run that cannot start), and
   `tests/e2e/test_alerts.py` (real runs on the fixture days against `RetailDW_Test`).
+
+## Later changes
+
+- [ADR 0033](0033-failure-containment.md): A file that was found but could not be read is not reported as missing.
+- [ADR 0034](0034-reprocess-file-rebuild-month.md): A reprocess or a rebuild sends only `RUN_FAILED`.
+- [ADR 0037](0037-expected-file-calendar.md): A source can also be `weekly`, and every contract has a due time.

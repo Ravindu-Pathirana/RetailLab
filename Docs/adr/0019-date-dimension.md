@@ -1,6 +1,6 @@
 # 0019. Date dimension: whole years sized from the data, yyyymmdd key, settings-independent values
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-18
 
 ## Context

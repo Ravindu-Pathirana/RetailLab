@@ -1,6 +1,6 @@
 # 0015. Silver load: one row per key, the latest landing date wins, every row counted once
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-17
 
 ## Context
@@ -111,3 +111,9 @@ the latest row with no REJECT: for every table it is the row silver holds, with 
   the SQL text is quoted or read from the catalog. A unit test checks both.
 - A row rejected on a later day (for example a correction with an empty quantity) leaves silver's row as
   it was. The rejected value is in `dq_error`.
+
+## Later changes
+
+- [ADR 0029](0029-pipeline-wiring.md): The pipeline calls these procedures, in the order given above.
+- [ADR 0040](0040-tuning-at-half-a-million-rows.md): The rule check now runs in parallel. The slow runs were
+  studied: too little free memory on the laptop is the likely cause.

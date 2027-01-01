@@ -1,6 +1,6 @@
 # 0047. The architecture follows the brief's picture, with these differences, and is drawn as text
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2027-01-01
 
 ## Context

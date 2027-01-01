@@ -1,6 +1,6 @@
 # 0044. A pipeline-health page for operations, next to the data-trust page
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-28
 
 ## Context

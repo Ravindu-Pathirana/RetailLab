@@ -1,6 +1,6 @@
 # 0016. Reconciliation: rows received counted in bronze, explained by the silver load's own counts
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-17
 
 ## Context
@@ -99,3 +99,10 @@ source rows of the 8 runs balance. Added up over the runs:
 - The DQ score (Task 24) can be computed from these counts: they are per source per run, as the score
   must be.
 - One more write per file and table (a few rows a day): no measurable cost.
+
+## Later changes
+
+- [ADR 0033](0033-failure-containment.md): The balance has one more term, `rows_waiting`: rows whose silver load
+  was skipped or failed. The next run loads them.
+- [ADR 0040](0040-tuning-at-half-a-million-rows.md): The slow runs were studied: too little free memory on the
+  laptop is the likely cause.

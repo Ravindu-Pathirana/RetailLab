@@ -1,6 +1,6 @@
 # 0017. DQ score: the share of rows received that are fit to use, from the reconciliation counts
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-18
 
 ## Context
@@ -76,3 +76,8 @@ Real data (all 28 files, one run per landing date, `tests/e2e/test_row_rules_rea
 - The score is only as good as the rules. A problem that no rule catches does not lower it.
 - The weight 0.5 is a choice. It lives in one place (the procedure), and the counts are stored beside
   the score, so it can be recomputed if the weight ever changes.
+
+## Later changes
+
+- [ADR 0033](0033-failure-containment.md): `rows_checked` is the rows received minus the rows still waiting for
+  silver. A source whose rows all wait gets no score in that run.

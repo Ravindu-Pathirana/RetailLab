@@ -1,6 +1,6 @@
 # 0038. The large-data generator builds a clean model, then adds the measured problems
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 
 ## Context

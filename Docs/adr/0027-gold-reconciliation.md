@@ -1,6 +1,6 @@
 # 0027. Gold reconciliation: gold against silver per check per run, totals plus a line-by-line check
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 
 ## Context
@@ -57,3 +57,10 @@ updating lines: a load that stopped half-way, a wrong load order, a hand fix, or
 - Real data: reconciled after each of the 8 days, 0 checks failed every time. After the last day: 166,865 lines,
   286,295 units, net sales 4,980,576.86, walk-in net sales 724,108.79, 3,277 returns, 4,411 units returned,
   returned value 73,810.68, in both silver and gold; 38 order months (Nov 2023 – Dec 2026), all balanced.
+
+## Later changes
+
+- [ADR 0029](0029-pipeline-wiring.md): The pipeline runs this check after every gold load. A difference makes the
+  run FAILED.
+- [ADR 0039](0039-benchmark-method.md): Measured at 0.5 million lines: all three checks together take 0.7 to 1.2 s
+  after the history load.

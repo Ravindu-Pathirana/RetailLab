@@ -1,6 +1,6 @@
 # 0014. Logging rejected rows: one procedure per file and table, findings replaced on a re-run
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-17
 
 ## Context

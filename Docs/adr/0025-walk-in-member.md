@@ -1,6 +1,6 @@
 # 0025. Walk-in sales: one fixed walk-in member (customer key -1) in the customer dimension
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 
 ## Context

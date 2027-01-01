@@ -44,3 +44,12 @@ Option 3.
 - A rejected file does not turn the Agent job red. It must be noticed through the data-quality
   score and alerts (M5), not through the job status.
 - Silver, gold and data quality are added as later steps of the same day's run (M2–M5).
+
+## Later changes
+
+- [ADR 0029](0029-pipeline-wiring.md): Silver, gold and the checks are part of the day's run. A failed step there
+  also makes the run FAILED.
+- [ADR 0032](0032-email-alerts.md): The alert e-mails are built. A rejected file lowers the data-quality score, and
+  a low score sends one.
+- [ADR 0035](0035-crash-recovery.md): A day can also be unfinished after its files left Landing (a crash in silver
+  or gold). `run-all` finds such a day and runs it again first.

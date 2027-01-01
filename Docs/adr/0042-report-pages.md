@@ -1,6 +1,6 @@
 # 0042. One report page per business question, and last year compared like for like
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 
 ## Context
@@ -52,3 +52,9 @@ hides a rejected file. Failed runs, late files and history come in Task 49.
 - The tests do not see how a page looks: open it in Power BI Desktop after changing it.
 - If another store opens, page 6 needs a new filter, or a copy.
 - Colours and fonts are set per visual, so a new look means changing each one. A theme file would hold them once.
+
+## Later changes
+
+- [ADR 0043](0043-any-period.md): Adds page 8, with month to date and year to date.
+- [ADR 0044](0044-pipeline-health-page.md): Adds page 9, with failed runs, late files and the history of the
+  scores.

@@ -1,6 +1,6 @@
 # 0026. Incremental gold loads: a watermark on the silver run_id, moved with the load
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 
 ## Context

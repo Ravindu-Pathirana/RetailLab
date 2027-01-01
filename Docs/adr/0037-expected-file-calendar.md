@@ -1,6 +1,6 @@
 # 0037. The expected-file calendar lives in the contracts and is copied to the database by every run
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 
 ## Context

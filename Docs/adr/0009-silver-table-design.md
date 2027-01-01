@@ -1,6 +1,6 @@
 # 0009. Silver tables: current state, business key as primary key, rules as constraints
 
-- Status: Proposed (the gold watermark is on `run_id`, not `file_id`: ADR 0026)
+- Status: Accepted
 - Date: 2026-12-16
 
 ## Context
@@ -81,3 +81,12 @@ The reference diagram names these tables `stg.clean_*`.
 - e2e tests that delete their runs must delete silver rows before `audit.file_log` / `audit.etl_run`
   (foreign keys on `file_id` and `run_id`).
 - The table names differ from the brief's `stg.clean_*`; this note is the explanation the brief asks for.
+
+## Later changes
+
+- [ADR 0013](0013-warning-rules.md): A missing return reason is a warning, and so is a missing store city:
+  `store.city` may be NULL.
+- [ADR 0015](0015-silver-load-duplicates-and-corrections.md): The load compares the columns that `row_hash` covers,
+  not the hash itself.
+- [ADR 0026](0026-incremental-watermarks.md): Gold's watermark is on `run_id`, not on `file_id`: a return that is
+  loaded late keeps its old `file_id` and would be missed.

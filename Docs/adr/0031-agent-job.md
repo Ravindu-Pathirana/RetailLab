@@ -1,6 +1,6 @@
 # 0031. A SQL Server Agent job at 06:15 runs yesterday and catches up missed days
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 
 ## Context
@@ -76,3 +76,10 @@ Option 3. One job, **BrightMart daily pipeline**, defined only by `scripts/creat
 - Tests: `tests/unit/test_agent_job.py` checks the script and the wrapper as text in CI.
   `tests/e2e/test_agent_job.py` installs the job, starts it against `RetailDW_Test`, and checks the AGENT
   runs, the catch-up, and a lock refusal that fails the job (Agent needed, local only).
+
+## Later changes
+
+- [ADR 0032](0032-email-alerts.md): A broken Python still sends no e-mail. Only the job history and the Windows
+  event log show it. This gap is known and open.
+- [ADR 0035](0035-crash-recovery.md): `--catch-up` also runs days that a crash left unfinished, not only days with
+  files in Landing.

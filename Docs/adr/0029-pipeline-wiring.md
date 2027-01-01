@@ -1,6 +1,6 @@
 # 0029. One run does bronze, silver, gold and the checks; a failed step skips only what needs it
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 
 ## Context
@@ -70,3 +70,10 @@ Options 2 and 5.4's rule, in `src/brightmart/transform.py` (`run_layers`), calle
   failed, failed steps.
 - A database whose bronze was loaded before this change has every file waiting: the first run loads
   them all at once. For a clean history, rebuild and replay with `run-all`.
+
+## Later changes
+
+- [ADR 0033](0033-failure-containment.md): `check dq_score` waits for `check reconcile_run`, and a file waits for
+  an earlier file of the same table that failed.
+- [ADR 0035](0035-crash-recovery.md): After a crash, `run-all` and `--catch-up` first run the unfinished day again,
+  so its history is kept.

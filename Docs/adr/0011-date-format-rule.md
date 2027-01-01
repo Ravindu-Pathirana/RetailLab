@@ -1,6 +1,6 @@
 # 0011. Dates: exactly three formats, day first, everything else rejected
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-16
 
 ## Context

@@ -1,6 +1,6 @@
 # 0035. After a crash, the next run finds the unfinished dates and runs them again in order
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 
 ## Context
