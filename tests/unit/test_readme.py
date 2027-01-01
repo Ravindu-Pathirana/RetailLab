@@ -38,7 +38,10 @@ def _anchors(text: str) -> set[str]:
     return {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in headings}
 
 
-@pytest.mark.parametrize("page", ["README.md", "Docs/README.md"])
+@pytest.mark.parametrize(
+    "page",
+    ["README.md", "Docs/README.md", "Docs/architecture.md", "Docs/data_model.md", "Docs/adr/README.md"],
+)
 def test_every_link_leads_somewhere(page):
     source = REPO / page
     text = re.sub(r"```.*?```", "", source.read_text(encoding="utf-8"), flags=re.S)

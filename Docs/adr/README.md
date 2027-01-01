@@ -52,6 +52,7 @@ the old one's status. Copy [`0000-template.md`](0000-template.md) to start.
 | 0044 | [A pipeline-health page for operations, next to the data-trust page](0044-pipeline-health-page.md) | Proposed |
 | 0045 | [One fixed role per region, filtered on the store](0045-region-roles.md) | Proposed |
 | 0046 | [The report imports its data](0046-import-storage-mode.md) | Proposed |
+| 0047 | [The architecture follows the brief's picture, with these differences, and is drawn as text](0047-differences-from-the-reference-architecture.md) | Proposed |
 
 Decisions the brief will push you to make next (candidates for 0007+):
 

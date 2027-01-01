@@ -4,8 +4,8 @@
 | --- | --- |
 | Setup, how to run, design summary | [`../README.md`](../README.md) |
 | Decision notes (at least 5) | [`adr/`](adr/) |
-| Architecture diagram | `architecture.md` (TODO) |
-| Data model (ERD) | `data_model.md` (TODO) |
+| Architecture diagram | [`architecture.md`](architecture.md) |
+| Data model (ERD) | [`data_model.md`](data_model.md) |
 | Data dictionary, with the grain of each fact | [`data_dictionary.md`](data_dictionary.md) (dimensions, facts and reporting views) |
 | Data-quality rules catalogue | [`dq_rules.md`](dq_rules.md) |
 | Data-quality and reconciliation queries | [`../sql/README.md`](../sql/README.md) |

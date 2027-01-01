@@ -185,6 +185,8 @@ def test_a_reversed_or_missing_range_is_refused(db):
 
 def test_a_wrong_date_key_is_refused(db):
     cur, _, _ = db
+    # a database built in a later year does not have the day copied below
+    fill(cur, "2026-01-01", "2026-12-31")
     with pytest.raises(pyodbc.IntegrityError, match="CK_gold_dim_date_key"):
         cur.execute(
             "INSERT gold.dim_date SELECT 20991231, '2099-12-30', year, quarter, quarter_name, year_quarter, "
