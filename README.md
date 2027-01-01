@@ -15,6 +15,8 @@ Landing folder ──► bronze (as delivered) ──► silver (typed, clean) �
       └──────────────────────────── audit (runs, files, steps, rejects, DQ) ───────────────┘
 ```
 
+The full picture: [architecture](Docs/architecture.md) and [data model (ERD)](Docs/data_model.md).
+
 **New here?** Read these three, in this order: [Setup on Windows](#setup-on-windows),
 [First run](#first-run), [Design summary](#design-summary).
 

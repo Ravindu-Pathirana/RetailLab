@@ -97,6 +97,8 @@ def test_the_view_says_on_time_late_missing_not_loaded_and_not_due(conn):
     try:
         today = cur.execute("SELECT CAST(SYSDATETIME() AS date)").fetchone()[0]
         monday_after = MON + timedelta(days=7)
+        # the view takes its dates from the calendar, which a run widens; a new build starts at this year
+        cur.execute("EXEC gold.usp_fill_dim_date '2026-01-01', '2026-12-31'")
         # the calendar: sales daily, returns on Mondays, stores a snapshot on change; all due D+1 07:00
         cur.execute("DELETE audit.expected_file")
         cur.execute(
