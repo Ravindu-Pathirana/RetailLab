@@ -14,6 +14,6 @@
 | Profile of the provided data | [`data_profile.md`](data_profile.md) |
 | Power BI model and measures | [`../powerbi/README.md`](../powerbi/README.md) |
 | The report's numbers against SQL | [`report_check.md`](report_check.md) |
-| Runbook | `runbook.md` (TODO: rerun, reprocess a file, rebuild a month, what each alert means) |
+| Runbook: rerun, reprocess a file, rebuild a month, what each alert means | [`runbook.md`](runbook.md) |
 
 Final copies of documents also go to the SharePoint folder `04-Intern-Deliverables`.
