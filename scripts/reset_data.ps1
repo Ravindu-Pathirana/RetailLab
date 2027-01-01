@@ -6,7 +6,8 @@
     The pipeline itself never deletes files (it moves them to Archive or Rejected). This script is
     the one exception: it deletes the contents of Landing, Archive and Rejected under DATA_ROOT and
     copies Landing back from the untouched copy, then checks every file against MANIFEST.sha256.
-    It does not touch the database; rebuild that with scripts\build_database.ps1.
+    It does not touch the database. To start empty: drop it, then run scripts\build_database.ps1
+    (that script only adds what is missing).
 
     DATA_ROOT comes from the environment or the repo's .env (same rule as the pipeline).
     The untouched copy defaults to the folder next to it: <DATA_ROOT>_original

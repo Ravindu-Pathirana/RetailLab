@@ -40,7 +40,10 @@ def _anchors(text: str) -> set[str]:
 
 @pytest.mark.parametrize(
     "page",
-    ["README.md", "Docs/README.md", "Docs/architecture.md", "Docs/data_model.md", "Docs/adr/README.md"],
+    [
+        *("README.md", "Docs/README.md", "Docs/architecture.md", "Docs/data_model.md", "Docs/adr/README.md"),
+        "Docs/runbook.md",
+    ],
 )
 def test_every_link_leads_somewhere(page):
     source = REPO / page

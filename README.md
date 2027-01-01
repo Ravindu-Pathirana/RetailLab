@@ -24,7 +24,7 @@ The full picture: [architecture](Docs/architecture.md) and [data model (ERD)](Do
 | --- | --- |
 | Run it | [Running the pipeline](#running-the-pipeline), [Daily job](#daily-job-sql-server-agent), [Reset the data](#reset-the-data) |
 | Watch it | [Alerts](#alerts-e-mail), [Expected files](#expected-files-the-calendar), [Checking the report's numbers](#checking-the-reports-numbers) |
-| Repair it | [When something fails](#when-something-fails), [Reprocess a file, rebuild a month](#reprocess-a-file-rebuild-a-month), [After a crash](#after-a-crash) |
+| Repair it | **[Runbook](Docs/runbook.md)**, [When something fails](#when-something-fails), [Reprocess a file, rebuild a month](#reprocess-a-file-rebuild-a-month), [After a crash](#after-a-crash) |
 | Change it | [Configuration](#configuration), [Tests](#tests), [Pull requests](#pull-requests) |
 | Measure it | [Large dataset](#large-dataset-05-million-sales-lines), [Performance benchmark](#performance-benchmark), [Power BI storage mode](#power-bi-storage-mode) |
 
@@ -238,7 +238,8 @@ Each run is an AGENT row in `gold.vw_pipeline_run`; `is_on_time` says whether it
 
 ### Alerts (e-mail)
 
-After each run the pipeline mails `ALERT_TO` (ADR 0032), one e-mail per kind of problem:
+After each run the pipeline mails `ALERT_TO` (ADR 0032), one e-mail per kind of problem. What to do for each one is
+in the [runbook](Docs/runbook.md#what-each-alert-means):
 
 | Alert | When | What the mail says |
 | --- | --- | --- |
@@ -353,8 +354,8 @@ Then, whenever you want to start again:
 ```
 
 It empties `Landing`, `Archive` and `Rejected` under `DATA_ROOT`, copies `Landing` back from
-`<DATA_ROOT>_original`, and checks every file against `MANIFEST.sha256`. It does not touch the database
-(rebuild that with `build_database.ps1`). This is the only script that deletes data files; the pipeline
+`<DATA_ROOT>_original`, and checks every file against `MANIFEST.sha256`. It does not touch the database:
+to start empty, drop the database first and then run `build_database.ps1` (the script only adds what is missing). This is the only script that deletes data files; the pipeline
 itself only moves them.
 
 ## Large dataset (0.5 million sales lines)
