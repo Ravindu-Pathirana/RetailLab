@@ -80,6 +80,28 @@ def test_build_script_covers_every_sql_folder():
     assert on_disk <= built, f"folders never built: {sorted(on_disk - built)}"
 
 
+@pytest.mark.parametrize("path", SQL_FILES, ids=_rel)
+def test_text_in_temporary_tables_uses_the_databases_collation(path: Path):
+    """CREATE TABLE #x takes the SERVER's collation; joined to a normal table it fails (error 468) on a server
+    with another default than the database (Task 58, ADR 0048)."""
+    text = "\n".join(_code_lines(path))
+    problems = []
+    for m in re.finditer(r"\bCREATE\s+TABLE\s+(#\w+)\s*\((.*?)\)\s*;", text, re.I | re.S):
+        for line in m.group(2).splitlines():
+            if re.search(r"\b(n?(var)?char|n?text|sysname)\b", line, re.I) and not re.search(
+                r"\bCOLLATE\s+(DATABASE_DEFAULT|\w+_BIN2)\b", line, re.I
+            ):
+                problems.append(f"{m.group(1)}: '{' '.join(line.split())}' needs COLLATE DATABASE_DEFAULT")
+    assert not problems, "\n".join(problems)
+
+
+def test_both_scripts_that_create_the_database_give_it_the_same_collation():
+    build = (SQL_DIR / "00_setup" / "000_create_database.sql").read_text(encoding="utf-8")
+    setup = (REPO / "scripts" / "setup_env.ps1").read_text(encoding="utf-8")
+    found = [re.findall(r"\bCOLLATE (\w+)", text) for text in (build, setup)]
+    assert found[0] == found[1] == ["SQL_Latin1_General_CP1_CI_AS"]
+
+
 def test_audit_schema_has_every_table_the_brief_needs():
     """Brief 3.2-3.4 and 5.2: runs, files, steps, row counts, errors, rejected rows, reconciliation,
     scores."""

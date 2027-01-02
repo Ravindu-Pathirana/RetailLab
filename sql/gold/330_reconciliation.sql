@@ -41,7 +41,7 @@ BEGIN
     END;
 
     CREATE TABLE #checks (
-        check_name   varchar(50)   NOT NULL PRIMARY KEY,
+        check_name   varchar(50) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,   -- not the server's (ADR 0048)
         silver_value decimal(18,2) NOT NULL,
         gold_value   decimal(18,2) NOT NULL
     );

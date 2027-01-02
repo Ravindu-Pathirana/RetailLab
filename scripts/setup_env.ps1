@@ -359,7 +359,7 @@ with pyodbc.connect(cs, autocommit=True, timeout=10) as cn:
     if exists:
         print('DB|exists')
     elif create:
-        cur.execute('CREATE DATABASE ' + '[' + db.replace(']', ']]') + ']')
+        cur.execute('CREATE DATABASE ' + '[' + db.replace(']', ']]') + '] COLLATE SQL_Latin1_General_CP1_CI_AS')
         print('DB|created')
     else:
         print('DB|missing')
