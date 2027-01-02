@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -30,6 +31,7 @@ from tests.e2e.conftest import copy_dataset, needs_dataset
 from tests.e2e.test_one_day import _land_fixtures, calendar_kept  # noqa: F401 (calendar_kept: a fixture)
 from tests.report_pages import pages
 from tests.unit.test_check_report import check
+from tests.unit.test_demo import answers
 from tests.unit.test_measure_model import model
 
 TO_DATE = """"up to", FORMAT([Figures up to], "yyyy-mm-dd"),
@@ -425,6 +427,22 @@ PERIODS = {
 }
 
 
+def _check_the_demo(found: dict[str, list[tuple]], visuals: list, names: list[str]) -> None:
+    """Task 59: every figure the presenter says (Docs/demo.md) is on the page they show at that moment."""
+    checked = 0
+    for page, answer in answers().items():
+        rows = [row for v, name in zip(visuals, names, strict=True) if v.page == page for row in found[name]]
+        shown = [Decimal(str(c)) for r in rows for c in r if isinstance(c, int | float | Decimal)]
+        # amounts, percentages and scores (with decimals), and counts of three digits and more; no years
+        for text, percent in re.findall(r"(?<![\d.,])(\d[\d,]*\.\d+|\d{1,3},\d{3}|[3-9]\d\d)( %)?", answer):
+            said = Decimal(text.replace(",", ""))
+            unit = Decimal(1).scaleb(said.as_tuple().exponent)
+            values = (v * 100 if percent else v for v in shown)
+            assert any(abs(v - said) <= unit / 2 for v in values), f"{page}: {text}{percent} is not shown"
+            checked += 1
+    assert checked >= 25
+
+
 @needs_dataset
 def test_the_measures_and_the_pages_equal_sql_on_the_real_data(calendar_kept, test_db, env, tmp_path):  # noqa: F811
     conn, run_ids = test_db
@@ -486,6 +504,7 @@ def test_the_measures_and_the_pages_equal_sql_on_the_real_data(calendar_kept, te
     _check_any_period(conn, found)
     _check_the_health_page(conn, found)
     _check_regions(conn, found, behind)
+    _check_the_demo(found, visuals, list(behind))
 
     # Task 51: net sales, order count and average order value, worked out again from silver
     shown = check.from_model({level: found[f"check {level}"] for level in check.DAX})

@@ -24,6 +24,7 @@ The full picture: [architecture](Docs/architecture.md) and [data model (ERD)](Do
 | --- | --- |
 | Run it | [Running the pipeline](#running-the-pipeline), [Daily job](#daily-job-sql-server-agent), [Reset the data](#reset-the-data) |
 | Watch it | [Alerts](#alerts-e-mail), [Expected files](#expected-files-the-calendar), [Checking the report's numbers](#checking-the-reports-numbers) |
+| Show it | [Demo script, 30 minutes](Docs/demo.md) |
 | Repair it | **[Runbook](Docs/runbook.md)**, [When something fails](#when-something-fails), [Reprocess a file, rebuild a month](#reprocess-a-file-rebuild-a-month), [After a crash](#after-a-crash) |
 | Change it | [Configuration](#configuration), [Tests](#tests), [Pull requests](#pull-requests) |
 | Measure it | [Large dataset](#large-dataset-05-million-sales-lines), [Performance benchmark](#performance-benchmark), [Power BI storage mode](#power-bi-storage-mode) |
