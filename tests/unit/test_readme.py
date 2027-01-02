@@ -43,6 +43,7 @@ def _anchors(text: str) -> set[str]:
     [
         *("README.md", "Docs/README.md", "Docs/architecture.md", "Docs/data_model.md", "Docs/adr/README.md"),
         "Docs/runbook.md",
+        "Docs/demo.md",
     ],
 )
 def test_every_link_leads_somewhere(page):

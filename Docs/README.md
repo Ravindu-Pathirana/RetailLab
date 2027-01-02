@@ -15,5 +15,6 @@
 | Power BI model and measures | [`../powerbi/README.md`](../powerbi/README.md) |
 | The report's numbers against SQL | [`report_check.md`](report_check.md) |
 | Runbook: rerun, reprocess a file, rebuild a month, what each alert means | [`runbook.md`](runbook.md) |
+| Script of the 30-minute final demo | [`demo.md`](demo.md) |
 
 Final copies of documents also go to the SharePoint folder `04-Intern-Deliverables`.
