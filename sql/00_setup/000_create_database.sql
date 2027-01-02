@@ -7,11 +7,14 @@
 --     to hold the biggest open transaction (the 0.5M-row history file).
 --   * Files sized for the 0.5M-row data set (the benchmark's database ends at about 850 MB) and grown in
 --     256 MB steps, instead of starting at 8 MB and growing 64 MB at a time: fewer growths during a load.
--- Re-runnable: an existing database gets the recovery model and the growth steps; files are only made
--- bigger, never smaller.
+-- Task 58 (ADR 0048): the collation (how text is compared and sorted) is fixed here. Without it the database
+-- takes the server's default, and the same scripts could give another warehouse on another server.
+-- Re-runnable: an existing database keeps its collation and gets the recovery model and the growth steps;
+-- files are only made bigger, never smaller.
 IF DB_ID(N'$(DatabaseName)') IS NULL
 BEGIN
-    DECLARE @sql nvarchar(max) = N'CREATE DATABASE ' + QUOTENAME(N'$(DatabaseName)') + N';';
+    DECLARE @sql nvarchar(max) = N'CREATE DATABASE ' + QUOTENAME(N'$(DatabaseName)')
+                               + N' COLLATE SQL_Latin1_General_CP1_CI_AS;';
     EXEC (@sql);
 END
 GO

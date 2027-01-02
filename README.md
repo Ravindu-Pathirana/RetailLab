@@ -79,6 +79,7 @@ notepad .env
 #    Use your own names here if you changed SQL_SERVER, SQL_DATABASE or TEST_SQL_DATABASE in .env
 .\scripts\build_database.ps1 -Server localhost -Database RetailDW
 .\scripts\build_database.ps1 -Server localhost -Database RetailDW_Test
+#    The server can be empty: the script creates everything. With a SQL login, add: -User <login>
 
 # 5. Is everything there? Reports only, changes nothing
 .\scripts\setup_env.ps1 -CheckOnly
@@ -94,6 +95,8 @@ copy described in [Reset the data](#reset-the-data): a run moves the files out o
 | "running scripts is disabled on this system" | Run the `Set-ExecutionPolicy` line again: it only lasts for one window |
 | "certificate chain ... not trusted" | The local server signs its own certificate. Add `-C` to `sqlcmd`; tick **Trust server certificate** in SSMS |
 | "Configuration error" | `.env` is missing, or `DATA_ROOT` in it is empty |
+| "sqlcmd was not found" | `winget install Microsoft.Sqlcmd`, then open a new window |
+| "Could not create ... on ..." | The server name or sign-in is wrong, or your login may not create a database |
 | "The run could not start" | SQL Server is stopped, or `SQL_SERVER` in `.env` is wrong |
 
 ## First run

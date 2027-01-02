@@ -4,7 +4,13 @@ Run in file-name order to rebuild `RetailDW` on an empty server:
 
 ```powershell
 .\scripts\build_database.ps1 -Server localhost -Database RetailDW
+.\scripts\build_database.ps1 -Server sql01 -Database RetailDW -User builder    # SQL login: asks for the password
 ```
+
+The server needs nothing prepared: the script creates the database, with a fixed collation (ADR 0048), and everything in
+it. The login needs the right to create a database. The result is an empty warehouse, ready for
+`python -m brightmart run-all`. `tests/e2e/test_rebuild.py` proves this on brand-new databases. Running the script again
+adds what is missing and keeps the data. The daily job is separate: `scripts/create_agent_job.sql`.
 
 | Folder | What lives here |
 | --- | --- |
@@ -18,6 +24,8 @@ Rules of thumb:
 
 - Every script must be **re-runnable** (`IF OBJECT_ID(...) IS NULL`, `CREATE OR ALTER`).
   `tests/unit/test_sql_scripts.py` checks this in CI, plus that every folder here is in the build.
+- A text column in `CREATE TABLE #...` needs `COLLATE DATABASE_DEFAULT`, or the script fails on a server with another
+  default collation (ADR 0048, checked in CI).
 - Number files so the build order is obvious (`100_`, `110_`, ...).
 - Files marked `TODO` are placeholders for you to design.
 
